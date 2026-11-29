@@ -6,7 +6,7 @@
 
 function T(D, k, d) { return D.beats && D.beats[k] != null ? +D.beats[k] : d; }
 function credit(W, H, D, t) {
-  return D.credit ? [{ k: "text", x: W - 40, y: H - 30, s: D.credit, size: 22, font: "Typewriter", bold: false, anchor: "end", dim: true, t }] : [];
+  return D.credit ? [{ k: "text", x: W - 40, y: H - 30, s: D.credit, size: H > W ? 26 : 22, font: "Typewriter", bold: false, anchor: "end", dim: true, t }] : [];
 }
 function needCredit(D, what) { if (!D.credit) throw new Error(`${what}: shows a figure, needs data.credit (its source)`); }
 function heading(W, V, D, ar, en, t, y) {
@@ -17,7 +17,7 @@ function heading(W, V, D, ar, en, t, y) {
 const DIAGRAMS = {
   // The napkin: a triangle between three cities (rows: «رسم مثلث», then each city as it is named)
   napkin(W, H, V, D) {
-    const S = [], c = V ? [W / 2, 760] : [W / 2, 500], r = V ? 250 : 300;
+    const S = [], c = V ? [W / 2, 720] : [W / 2, 500], r = V ? 280 : 300;
     const tri = [[c[0], c[1] - r * .9], [c[0] + r * 1.05, c[1] + r * .62], [c[0] - r * 1.05, c[1] + r * .62]];
     const names = D.cities || ["دالاس", "هيوستن", "سان أنطونيو"], keys = ["city0", "city1", "city2"];
     const tt = T(D, "triangle", .4);
@@ -25,10 +25,10 @@ const DIAGRAMS = {
     tri.forEach((p, i) => {
       const t = Math.max(T(D, keys[i], tt + 1.2 + i * .5), tt + .9);
       S.push({ k: "dot", c: p, r: 14, red: true, t });
-      S.push({ k: "text", x: p[0] + (V ? 0 : i === 1 ? 30 : i === 2 ? -30 : 0), y: p[1] + (i === 0 ? -40 : 72), s: names[i], size: V ? 52 : 46,
+      S.push({ k: "text", x: p[0] + (V ? 0 : i === 1 ? 30 : i === 2 ? -30 : 0), y: p[1] + (i === 0 ? -40 : 72), s: names[i], size: V ? 58 : 46,
                anchor: V || i === 0 ? "middle" : i === 1 ? "start" : "end", t });   // 9:16: under each corner, inside the frame
     });
-    if (D.caption) S.push({ k: "text", x: c[0], y: V ? 1260 : H - 70, s: D.caption, size: 34, bold: false, font: "AmiriR", dim: true, t: T(D, "caption", tt + 3) });
+    if (D.caption) S.push({ k: "text", x: c[0], y: V ? 1240 : H - 70, s: D.caption, size: V ? 42 : 34, bold: false, font: "AmiriR", dim: true, t: T(D, "caption", tt + 3) });
     return S.concat(credit(W, H, D, tt + .5));
   },
 
@@ -154,9 +154,9 @@ const DIAGRAMS = {
   flywheel(W, H, V, D) {
     const S = [];
     const steps = D.steps || ["نوع واحد من الطيارات", "صيانة أسرع وأرخص", "الطيارة تطير أكتر", "تكلفة الكرسي تقل", "سعر أقل", "زباين أكتر"];
-    const cx = W / 2, cy = V ? 820 : 515, R = V ? 270 : 250;
-    S.push({ k: "text", x: cx, y: V ? 330 : 70, s: D.title || "العجلة", size: V ? 54 : 48, t: .1 });
-    S.push({ k: "text", x: cx, y: V ? 380 : 112, s: "The Flywheel", size: 26, font: "Typewriter", bold: false, dim: true, t: .25 });
+    const cx = W / 2, cy = V ? 790 : 515, R = V ? 195 : 250;
+    S.push({ k: "text", x: cx, y: V ? 250 : 70, s: D.title || "العجلة", size: V ? 64 : 48, t: .1 });
+    S.push({ k: "text", x: cx, y: V ? 305 : 112, s: "The Flywheel", size: 26, font: "Typewriter", bold: false, dim: true, t: .25 });
     const n = steps.length, pts = steps.map((_, i) => {
       const a = -Math.PI / 2 + i / n * 2 * Math.PI;
       return [cx + R * Math.cos(a), cy + R * Math.sin(a), a];
@@ -164,10 +164,10 @@ const DIAGRAMS = {
     let last = .5;
     pts.forEach(([x, y, a], i) => {
       const t = Math.max(T(D, `step${i}`, .5 + i * .9), last); last = t + .2;
-      const lx = x + Math.cos(a) * (V ? 34 : 44), ly = y + Math.sin(a) * 52 + 12;
-      const anchor = Math.abs(Math.cos(a)) < .3 ? "middle" : (Math.cos(a) > 0 ? "start" : "end");
+      const lx = V ? cx + (R + 120) * Math.cos(a) : x + Math.cos(a) * 44, ly = V ? cy + (R + 75) * Math.sin(a) + 14 : y + Math.sin(a) * 52 + 12;
+      const anchor = V || Math.abs(Math.cos(a)) < .3 ? "middle" : (Math.cos(a) > 0 ? "start" : "end");
       S.push({ k: "dot", c: [x, y], r: 13, t });
-      S.push({ k: "text", x: lx, y: ly, s: steps[i], size: V ? 32 : 32, anchor, t: t + .05 });
+      S.push({ k: "text", x: lx, y: ly, s: steps[i], size: V ? 36 : 32, anchor, t: t + .05 });
       const [, , a2r] = pts[(i + 1) % n], a2 = a2r < a ? a2r + 2 * Math.PI : a2r;
       const am = (a + a2) / 2, rr = R * .78;
       const sx = cx + rr * Math.cos(a + .2), sy = cy + rr * Math.sin(a + .2);
@@ -181,30 +181,36 @@ const DIAGRAMS = {
     S.push({ k: "text", x: cx, y: cy + 14, s: D.center || "بتلف أسرع", size: 32, red: true, t: last + .4 });
     const tj = T(D, "jam", -1);
     if (tj >= 0) S.push({ k: "line", p: [cx - R * .55, cy - R * .55, cx + R * .55, cy + R * .55], t: tj, dur: .3, red: true, w: 9 },
-                        { k: "text", x: V ? cx : W * .86, y: V ? cy + R + 140 : cy + 10, s: D.jam || "لو بطّلت واحدة.. العجلة تقف", size: V ? 38 : 34, red: true, t: tj + .2 });
+                        { k: "text", x: V ? cx : W * .86, y: V ? cy + R + 250 : cy + 10, s: D.jam || "لو بطّلت واحدة.. العجلة تقف", size: V ? 46 : 34, red: true, t: tj + .2 });
     return S.concat(credit(W, H, D, .5));
   },
 
   // Straddling: trying to stand in two places at once (beats: full, low, lite, ted, fail)
   straddling(W, H, V, D) {
     const S = [];
-    S.push(...heading(W, V, D, "الوقوف على حبلين", "Straddling", .1, V ? 190 : 95));
-    const L = V ? [W * .25, 560] : [W * .22, 420], R = V ? [W * .75, 560] : [W * .78, 420], M = V ? [W / 2, 880] : [W / 2, 610];
+    S.push(...heading(W, V, D, "الوقوف على حبلين", "Straddling", .1, V ? 170 : 95));
+    const L = V ? [W / 2, 450] : [W * .22, 420], R = V ? [W / 2, 1060] : [W * .78, 420], M = V ? [W / 2, 755] : [W / 2, 610];
+    const cr = V ? 150 : 130, big = V ? 54 : 42, sm = V ? 28 : 22;
     const tf = T(D, "full", .5), tl = T(D, "low", tf + .5);
-    S.push({ k: "circle", c: L, r: 130, t: tf, dur: .5 });
-    S.push({ k: "text", x: L[0], y: L[1] - 6, s: "خدمة كاملة", size: 42, t: tf + .3 });
-    S.push({ k: "text", x: L[0], y: L[1] + 40, s: "Full Service", size: 22, font: "Typewriter", bold: false, dim: true, t: tf + .4 });
-    S.push({ k: "circle", c: R, r: 130, t: tl, dur: .5 });
-    S.push({ k: "text", x: R[0], y: R[1] - 6, s: "سعر رخيص", size: 42, t: tl + .3 });
-    S.push({ k: "text", x: R[0], y: R[1] + 40, s: "Low Cost", size: 22, font: "Typewriter", bold: false, dim: true, t: tl + .4 });
+    S.push({ k: "circle", c: L, r: cr, t: tf, dur: .5 });
+    S.push({ k: "text", x: L[0], y: L[1] - 6, s: "خدمة كاملة", size: big, t: tf + .3 });
+    S.push({ k: "text", x: L[0], y: L[1] + 46, s: "Full Service", size: sm, font: "Typewriter", bold: false, dim: true, t: tf + .4 });
+    S.push({ k: "circle", c: R, r: cr, t: tl, dur: .5 });
+    S.push({ k: "text", x: R[0], y: R[1] - 6, s: "سعر رخيص", size: big, t: tl + .3 });
+    S.push({ k: "text", x: R[0], y: R[1] + 46, s: "Low Cost", size: sm, font: "Typewriter", bold: false, dim: true, t: tl + .4 });
     const t1 = T(D, "lite", tl + .9), t2 = T(D, "ted", t1 + .6);
-    S.push({ k: "arrow", p: [M[0] - 40, M[1] - 60, L[0] + 80, L[1] + 110], t: t1, dur: .4 });
-    S.push({ k: "arrow", p: [M[0] + 40, M[1] - 60, R[0] - 80, R[1] + 110], t: t1 + .2, dur: .4 });
-    S.push({ k: "text", id: "lite", x: M[0], y: M[1] + 10, s: "Continental Lite", size: 34, font: "Typewriter", bold: false, t: t1 });
-    S.push({ k: "text", id: "ted", x: M[0], y: M[1] + 60, s: "Ted (United)", size: 32, font: "Typewriter", bold: false, t: t2 });
+    if (V) {   // pulled up and down at once
+      S.push({ k: "arrow", p: [M[0] - 150, M[1] - 75, M[0] - 150, L[1] + cr + 12], t: t1, dur: .4 });
+      S.push({ k: "arrow", p: [M[0] + 150, M[1] + 60, M[0] + 150, R[1] - cr - 12], t: t1 + .2, dur: .4 });
+    } else {
+      S.push({ k: "arrow", p: [M[0] - 40, M[1] - 60, L[0] + 80, L[1] + 110], t: t1, dur: .4 });
+      S.push({ k: "arrow", p: [M[0] + 40, M[1] - 60, R[0] - 80, R[1] + 110], t: t1 + .2, dur: .4 });
+    }
+    S.push({ k: "text", id: "lite", x: M[0], y: M[1] + (V ? -12 : 10), s: "Continental Lite", size: V ? 42 : 34, font: "Typewriter", bold: false, t: t1 });
+    S.push({ k: "text", id: "ted", x: M[0], y: M[1] + (V ? 48 : 60), s: "Ted (United)", size: V ? 40 : 32, font: "Typewriter", bold: false, t: t2 });
     const tx = T(D, "fail", t2 + .8);
     S.push({ k: "strike", of: "lite", t: tx, dur: .3 }, { k: "strike", of: "ted", t: tx + .2, dur: .3 });
-    S.push({ k: "text", x: W / 2, y: V ? 1180 : 800, s: D.result || "فشل", size: V ? 60 : 58, red: true, t: tx + .3 });
+    S.push({ k: "text", x: W / 2, y: V ? 1340 : 800, s: D.result || "فشل", size: V ? 84 : 58, red: true, t: tx + .3 });
     return S.concat(credit(W, H, D, .5));
   },
 };
