@@ -17,7 +17,7 @@ function heading(W, V, D, ar, en, t, y) {
 const DIAGRAMS = {
   // The napkin: a triangle between three cities (rows: «رسم مثلث», then each city as it is named)
   napkin(W, H, V, D) {
-    const S = [], c = V ? [W / 2, 760] : [W / 2, 500], r = V ? 300 : 300;
+    const S = [], c = V ? [W / 2, 760] : [W / 2, 500], r = V ? 250 : 300;
     const tri = [[c[0], c[1] - r * .9], [c[0] + r * 1.05, c[1] + r * .62], [c[0] - r * 1.05, c[1] + r * .62]];
     const names = D.cities || ["دالاس", "هيوستن", "سان أنطونيو"], keys = ["city0", "city1", "city2"];
     const tt = T(D, "triangle", .4);
@@ -25,8 +25,8 @@ const DIAGRAMS = {
     tri.forEach((p, i) => {
       const t = Math.max(T(D, keys[i], tt + 1.2 + i * .5), tt + .9);
       S.push({ k: "dot", c: p, r: 14, red: true, t });
-      S.push({ k: "text", x: p[0] + (i === 1 ? 30 : i === 2 ? -30 : 0), y: p[1] + (i === 0 ? -40 : 72), s: names[i], size: V ? 46 : 46,
-               anchor: i === 1 ? "start" : i === 2 ? "end" : "middle", t });
+      S.push({ k: "text", x: p[0] + (V ? 0 : i === 1 ? 30 : i === 2 ? -30 : 0), y: p[1] + (i === 0 ? -40 : 72), s: names[i], size: V ? 52 : 46,
+               anchor: V || i === 0 ? "middle" : i === 1 ? "start" : "end", t });   // 9:16: under each corner, inside the frame
     });
     if (D.caption) S.push({ k: "text", x: c[0], y: V ? 1260 : H - 70, s: D.caption, size: 34, bold: false, font: "AmiriR", dim: true, t: T(D, "caption", tt + 3) });
     return S.concat(credit(W, H, D, tt + .5));

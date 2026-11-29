@@ -17,7 +17,7 @@ body{--u:calc(min(100vw,100vh)/1220)}
 .k{font:calc(var(--u)*24) Typewriter;opacity:.72}
 .name{font:700 calc(var(--u)*64)/1.22 Amiri;margin-top:calc(var(--u)*22)}
 .en{font:calc(var(--u)*27) Typewriter;opacity:.85;direction:ltr;text-align:right}
-.role{font:calc(var(--u)*34)/1.5 AmiriR;margin-top:calc(var(--u)*10)}
+.role{font:700 calc(var(--u)*36)/1.45 Amiri;margin-top:calc(var(--u)*10)}
 .yrs{font:calc(var(--u)*27) Typewriter;margin-top:auto;direction:ltr;text-align:right}
 .withphoto .card{padding-left:40%}
 .photo{position:absolute;width:30%;aspect-ratio:3/4;left:5%;top:17%;background-size:cover;background-position:50% 22%;
@@ -26,6 +26,15 @@ body{--u:calc(min(100vw,100vh)/1220)}
 .credit{position:absolute;left:5%;font:calc(var(--u)*13) Typewriter;opacity:.65;direction:ltr;white-space:nowrap}
 .clip{position:absolute;width:calc(var(--u)*34);height:calc(var(--u)*100);border:calc(var(--u)*5) solid #8d8a83;
   border-radius:calc(var(--u)*18);box-shadow:0 calc(var(--u)*3) calc(var(--u)*5) rgba(0,0,0,.5)}
+
+/* readability: aged cream paper, deep ink, body text crisp (no rough-ink filter), print texture kept on the headline */
+.card.ink{color:#1a1109;text-shadow:none;filter:none}
+.card .term,.card .name{color:#140c06;text-shadow:0 0 calc(var(--u)*.8) rgba(26,17,9,.4)}
+.card .k{opacity:.85}
+.card .src,.card .yrs{opacity:.85}
+.card{background:repeating-linear-gradient(180deg,transparent 0 calc(var(--u)*44),rgba(70,110,160,.16) calc(var(--u)*44) calc(var(--u)*46)) !important;
+      background-position:0 calc(var(--u)*96) !important}
+.lamp{background:radial-gradient(ellipse 90% 80% at 62% 35%,rgba(255,255,255,1) 45%,rgba(175,155,130,1) 100%) !important}
 </style></head>
 <body>
 <script>/*DATA*/</script>
@@ -35,13 +44,13 @@ installFilters();
 if (!D.name || !D.role) throw new Error("namecard needs name and role");
 if (D.photo && !D.photo_credit) throw new Error("a photo needs photo_credit (its source and licence)");
 const side = D.side || "left";
-const W = V ? innerWidth * 0.78 : innerWidth * 0.36;
+const W = V ? innerWidth * 0.74 : innerWidth * 0.36;
 const H = W * (V ? 0.66 : 0.56);
-const X = V ? (innerWidth - W) / 2 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
-const Y = V ? innerHeight * 0.27 : innerHeight * 0.53 - H / 2;
+const X = V ? (innerWidth - W) / 2 - innerWidth * 0.03 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
+const Y = V ? innerHeight * 0.80 - H : innerHeight * 0.53 - H / 2;
 const s = makeSheet(document.body, { w: W, h: H, x: X, y: Y, rot: V ? -1.2 : (side === "left" ? -2.2 : 2.2),
                                      seed: D.seed || 21, rough: .22 });
-s.sheet.style.filter = "sepia(.5) saturate(1.05) brightness(.72) contrast(.95)";  // sits in the set's light, not brighter than the video
+s.sheet.style.filter = "sepia(.35) saturate(1.08) brightness(.9) contrast(1.06)";  // sits in the set's light, not brighter than the video
 if (D.photo) s.holder.classList.add("withphoto");
 s.sheet.innerHTML = `
   <div class="redline"></div>

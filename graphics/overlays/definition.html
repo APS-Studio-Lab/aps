@@ -19,8 +19,17 @@ body{--u:calc(min(100vw,100vh)/1220)}
 .term .ul{position:absolute;right:0;bottom:calc(var(--u)*-2);height:calc(var(--u)*4);background:rgba(160,38,28,.75);
   mix-blend-mode:multiply;border-radius:calc(var(--u)*2)}
 .en{font:calc(var(--u)*27) Typewriter;opacity:.85;direction:ltr;text-align:right;margin-top:calc(var(--u)*6)}
-.mean{font:calc(var(--u)*36)/1.55 AmiriR;margin-top:calc(var(--u)*16)}
+.mean{font:700 calc(var(--u)*40)/1.5 Amiri;margin-top:calc(var(--u)*16)}
 .src{font:calc(var(--u)*19) Typewriter;opacity:.7;margin-top:auto;direction:ltr;text-align:right}
+
+/* readability: aged cream paper, deep ink, body text crisp (no rough-ink filter), print texture kept on the headline */
+.card.ink{color:#1a1109;text-shadow:none;filter:none}
+.card .term,.card .name{color:#140c06;text-shadow:0 0 calc(var(--u)*.8) rgba(26,17,9,.4)}
+.card .k{opacity:.85}
+.card .src,.card .yrs{opacity:.85}
+.card{background:repeating-linear-gradient(180deg,transparent 0 calc(var(--u)*44),rgba(70,110,160,.16) calc(var(--u)*44) calc(var(--u)*46)) !important;
+      background-position:0 calc(var(--u)*96) !important}
+.lamp{background:radial-gradient(ellipse 90% 80% at 62% 35%,rgba(255,255,255,1) 45%,rgba(175,155,130,1) 100%) !important}
 </style></head>
 <body>
 <script>/*DATA*/</script>
@@ -29,13 +38,13 @@ body{--u:calc(min(100vw,100vh)/1220)}
 installFilters();
 if (!D.term || !D.meaning) throw new Error("definition needs term and meaning");
 const side = D.side || "left";
-const W = V ? innerWidth * 0.78 : innerWidth * 0.36;
+const W = V ? innerWidth * 0.74 : innerWidth * 0.36;
 const H = W * (V ? 0.74 : 0.56);
-const X = V ? (innerWidth - W) / 2 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
-const Y = V ? innerHeight * 0.58 : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
+const X = V ? (innerWidth - W) / 2 - innerWidth * 0.03 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
+const Y = V ? innerHeight * 0.80 - H : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
 const s = makeSheet(document.body, { w: W, h: H, x: X, y: Y, rot: V ? 1.0 : (side === "left" ? -1.8 : 1.8),
                                      seed: D.seed || 33, rough: .22 });
-s.sheet.style.filter = "sepia(.5) saturate(1.05) brightness(.72) contrast(.95)";  // in the set's light, never brighter
+s.sheet.style.filter = "sepia(.35) saturate(1.08) brightness(.9) contrast(1.06)";  // in the set's light, never brighter
 s.sheet.innerHTML = `
   <div class="redline"></div>
   <div class="card rtl ink">

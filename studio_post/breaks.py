@@ -78,9 +78,11 @@ def _quiet_curve(audio: Path):
     return 20 * np.log10(rms)
 
 
-def _snap(db, t: float, before: float = 0.8, after: float = 1.0) -> tuple[float, bool]:
-    """Move a cut point into the pause between sentences: the deepest dip in the voice near t (the transcript's
-    word times can be half a second off, and the edit leaves only short gaps). Returns (time, moved)."""
+def _snap(db, t: float, before: float = 0.8, after: float = 1.0, side: str = "near") -> tuple[float, bool]:
+    """Move a cut point into a real pause in the voice (the transcript's word times can be off by a few tenths).
+    side="after": the first pause after the anchor word, so the word is always finished;
+    side="before": the last pause before the anchor word; "near": the deepest dip close to t.
+    Returns (time, moved)."""
     if t < 0:
         return t, False
     a, b = max(0, int((t - before) * 100)), min(len(db), int((t + after) * 100))
@@ -88,6 +90,34 @@ def _snap(db, t: float, before: float = 0.8, after: float = 1.0) -> tuple[float,
         return t, False
     w = np.convolve(db[a:b], np.ones(6) / 6, mode="same")      # 60 ms
     times = (a + np.arange(len(w))) / 100
+    if side in ("after", "before"):
+        r0, r1 = max(0, int((t - 3) * 100)), min(len(db), int((t + 3) * 100))
+        thr = float(np.median(db[r0:r1])) - 14                     # well under the speaking level around here
+        q = w < thr
+        runs, i = [], 0
+        while i < len(q):
+            if q[i]:
+                j = i
+                while j + 1 < len(q) and q[j + 1]:
+                    j += 1
+                if j - i + 1 >= 8:                                 # at least 80 ms of quiet
+                    runs.append((times[i], times[j]))
+                i = j + 1
+            else:
+                i += 1
+        if side == "after":
+            c = [r for r in runs if r[1] > t + 0.03 and r[0] >= t - 0.4]
+            good = [r for r in c if r[1] - r[0] >= 0.12]
+            r = good[0] if good else (max(c, key=lambda r: r[1] - r[0]) if c else None)
+            if r:
+                return float(r[0] + min((r[1] - r[0]) / 2, 0.2)), True
+        else:
+            c = [r for r in runs if r[0] < t - 0.03 and r[1] <= t + 0.4]
+            good = [r for r in c if r[1] - r[0] >= 0.12]
+            r = good[-1] if good else (max(c, key=lambda r: r[1] - r[0]) if c else None)
+            if r:
+                return float(r[1] - min((r[1] - r[0]) / 2, 0.2)), True
+        return t, False
     score = w + 6.0 * np.abs(times - t)                          # a little closer wins over a little deeper
     i = int(np.argmin(score[3:-3])) + 3
     if w[i] > float(np.median(w)) - 8:                           # no real dip: leave it
@@ -134,15 +164,21 @@ def prepare(br, items: list[dict], words: list[dict] | None, find_phrase, base_p
             continue
         if db is not None and b.get("snap", True):  # land in the pause after the sentence, never inside a word
             t0, back0 = t, t_back
-            sb, sa = (b.get("snap_window") or (0.8, 1.0))
-            t, moved = _snap(db, t, float(sb), float(sa))
+            side = "after" if "after_phrase" in b else "before" if "before_phrase" in b else "near"
+            dflt = {"after": (0.15, 1.5), "before": (1.5, 0.15), "near": (0.8, 1.0)}[side]
+            sb, sa = (b.get("snap_window") or dflt)
+            t, moved = _snap(db, t, float(sb), float(sa), side)
             if t_back > t0:
-                bb, ba = (b.get("back_snap_window") or (0.8, 1.0))
-                t_back, _ = _snap(db, back0, float(bb), float(ba))
+                bb, ba = (b.get("back_snap_window") or (1.5, 0.15))
+                t_back, _ = _snap(db, back0, float(bb), float(ba), "before")
             elif t_back >= 0:
                 t_back = t
             if not moved and t >= 0:
                 report.setdefault("warnings", []).append(f"break {name} at {t:.2f}s: no pause found nearby, cut as placed")
+        if db is not None and t >= 0:
+            k = int(t * 100)
+            pre, post = float(np.mean(db[max(0, k - 8):k])), float(np.mean(db[k:k + 8]))
+            report.setdefault("break_edges", {})[f"{t:7.2f}s {name}"] = f"voice before {pre:.0f} dB, after {post:.0f} dB"
         if b.get("cut"):  # a repeated take to drop: no card, the program just skips ahead
             out.append({"t": t, "back": max(t, t_back), "h": None, "v": None, "kind": "cut", "seconds": 0.0})
             report.setdefault("cuts", {})[f"{t:7.2f}s"] = f"removed {max(0.0, t_back - t):.2f}s"
