@@ -89,6 +89,22 @@ def _cover(src: Path, w: int, h: int, out: Path, zoom: float = 1.0, anchor=(0.5,
     return out
 
 
+def _match_exposure(plate_v: Path, plate_h: Path, report: dict) -> None:
+    """In the episode the presenter stands in front of a dark wall; in the short the tall plate puts lit
+    bookshelves right behind his head. Bring the set behind him in the short down to the episode's level, so he
+    stands out of the room instead of sitting on the same plane as it."""
+    import cv2
+
+    v, h = cv2.imread(str(plate_v)), cv2.imread(str(plate_h))
+    gray = lambda im: cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    lv = float(gray(v)[750:1600, 150:930].mean())    # behind head and shoulders in the 9:16 frame
+    lh = float(gray(h)[150:800, 1000:1550].mean())   # behind him in the 16:9 frame (he stands right of centre)
+    g = float(np.clip(lh / max(lv, 1.0), 0.6, 1.0))
+    if g < 0.97:
+        cv2.imwrite(str(plate_v), np.clip(v.astype(np.float32) * g, 0, 255).astype(np.uint8))
+    report.setdefault("look", {})["tall_set_behind_presenter"] = f"{lv:.0f} -> {lv * g:.0f} (episode {lh:.0f})"
+
+
 def _part(args):
     mezz, frames, first, samples_path, track_path, layers, out_h, out_v = args
     keyer = Keyer(np.load(samples_path))
@@ -329,8 +345,10 @@ def main(argv=None):
             zoom, lb = float(bgc.get("zoom", 1.0)), float(bgc.get("lens_blur", 14))
             anc = (float(bgc.get("anchor_x", 0.5)), float(bgc.get("anchor_y", 0.5)))
             bg_h = _cover(_path(bgc["image_h"], base), 1920, 1080, work / "bg_h.png", zoom, anc, lb)
+            # the short frames the presenter 1.42x closer, so the set sits further out of focus (stronger lens blur)
             bg_v = _cover(_path(bgc.get("image_v") or bgc["image_h"], base), 1080, 1920, work / "bg_v.png",
-                          zoom, (0.5, anc[1]), lb * 0.9)
+                          zoom, (0.5, anc[1]), lb * float(bgc.get("lens_blur_v_scale", 2.6)))
+            _match_exposure(bg_v, bg_h, report)
         else:
             bg_h = br.render_html(fill("background.html", W=1920, H=1080, PX="62%", PY="45%", LINE_BOTTOM=160,
                                        BOKEH=_bokeh(1920, 1080, 9, seed)), work / "bg_h.png", 1920, 1080)
@@ -413,7 +431,7 @@ def main(argv=None):
     target_y, tint = look.scene_match(cv2.imread(str(bg_h)).astype(np.float32) / 255)
     if not cfg.get("background", {}).get("image_h"):
         target_y, tint = 0.47, None  # branded graphic set: keep the presenter bright and neutral
-    report["look"] = {"face_target": round(target_y, 3), "room_tint": None if tint is None else [round(float(x), 3) for x in tint]}
+    report.setdefault("look", {}).update({"face_target": round(target_y, 3), "room_tint": None if tint is None else [round(float(x), 3) for x in tint]})
     gains = look.take_gains(track, takes, target_y=target_y, tint=tint,
                             strength=cfg.get("look", {}).get("normalise_strength", 0.7))
     np.save(work / "gains.npy", gains)
