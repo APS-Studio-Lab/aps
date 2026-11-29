@@ -112,7 +112,7 @@ def _snap(db, t: float, before: float = 0.3, after: float = 0.15, side: str = "n
     if t < 0:
         return t, False
     gaps = [g for g in (_voice_gaps(audio, t - before - 0.5, t + after + 0.5) or [])
-            if g[1] > t - before and g[0] < t + after]
+            if t - before <= (g[0] + g[1]) / 2 <= t + after]          # a longer pause further away is a different joint
     if gaps:
         g = min(gaps, key=lambda g: abs((g[0] + g[1]) / 2 - t))
         return float(min(max((g[0] + g[1]) / 2, t - before), t + after)), True
@@ -162,11 +162,11 @@ def prepare(br, items: list[dict], words: list[dict] | None, find_phrase, base_p
         if db is not None and b.get("snap", True):  # land in the pause after the sentence, never inside a word
             t0, back0 = t, t_back
             side = "after" if "after_phrase" in b else "before" if "before_phrase" in b else "near"
-            dflt = {"after": (0.3, 0.15), "before": (0.15, 0.3), "near": (0.3, 0.3)}[side]
+            dflt = {"after": (0.10, 0.12), "before": (0.12, 0.10), "near": (0.12, 0.12)}[side]   # measured: transcript joints are within ~0.1 s
             sb, sa = (b.get("snap_window") or dflt)
             t, moved = _snap(db, t, float(sb), float(sa), side, audio)
             if t_back > t0:
-                bb, ba = (b.get("back_snap_window") or (0.15, 0.3))
+                bb, ba = (b.get("back_snap_window") or (0.12, 0.10))
                 t_back, _ = _snap(db, back0, float(bb), float(ba), "before", audio)
             elif t_back >= 0:
                 t_back = t
