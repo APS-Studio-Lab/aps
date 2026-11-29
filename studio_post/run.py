@@ -105,6 +105,31 @@ def _match_exposure(plate_v: Path, plate_h: Path, report: dict) -> None:
     report.setdefault("look", {})["tall_set_behind_presenter"] = f"{lv:.0f} -> {lv * g:.0f} (episode {lh:.0f})"
 
 
+def _cards_apart(brk: list[dict], out_dir: Path, name: str, report: dict, vcodec: list[str]) -> None:
+    """Each card (intro, chapters, outro) as its own 16:9 file, plus cards.txt: where each one goes in the clean
+    master (the master has the program's own cuts, so later times shift back by the time cut before them)."""
+    lines, shift, n = [], 0.0, 0
+    for b in brk:
+        if b["kind"] == "cut" or b["h"] is None:
+            if b["t"] >= 0:
+                shift += max(0.0, b["back"] - b["t"])
+            continue
+        n += 1
+        f = out_dir / f"{name}_card{n:02d}_{b['kind']}.mp4"
+        vc = vcodec if vcodec[0] == "-vf" else ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
+        run(["ffmpeg", "-v", "error", "-y", "-i", str(b["h"])] + vc + ["-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+             "-ac", "2", "-movflags", "+faststart", str(f)])
+        if b["t"] < 0:
+            at = "after the last frame"
+        else:
+            m = b["t"] - shift
+            at = f"{int(m // 60)}:{m % 60:06.3f} ({m:.3f} s)"
+            shift += max(0.0, b["back"] - b["t"])
+        lines.append(f"{f.name}\t{b['seconds']:.1f} s\tinsert at {at}")
+    (out_dir / f"{name}_cards.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report["cards_apart"] = lines
+
+
 def _part(args):
     mezz, frames, first, samples_path, track_path, layers, out_h, out_v = args
     keyer = Keyer(np.load(samples_path))
@@ -477,13 +502,22 @@ def main(argv=None):
                       "-crf", "20", "-pix_fmt", "yuv420p"]
         else:
             vcodec = ["-c:v", "copy"]
-        if brk:  # breaks stop the program: join the parts first, then cut each break in (picture and sound)
+        sep = cfg.get("output", {}).get("breaks") == "separate" and tag == "h"
+        if sep and brk:
+            # the editor places the cards himself: the master keeps only the cuts (a repeated take, or the words a
+            # card replaces), and every card is its own file with the time it goes at in this master
+            spl = [dict(b, h=None, v=None) if b["kind"] != "cut" else b for b in brk if b["t"] >= 0 and b["back"] > b["t"]]
+            if tag == "h":
+                _cards_apart(brk, out_dir, name, report, vcodec)
+        else:
+            spl = brk
+        if spl:  # breaks stop the program: join the parts first, then cut each break in (picture and sound)
             joined = work / f"joined_{tag}.mp4"
             run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(joined)])
             w_, h_ = (1920, 1080) if tag == "h" else (1080, 1920)
             post = vcodec[1] if vcodec[0] == "-vf" else ""      # 4K upscale runs after the splice
             vc = vcodec[2:] if post else ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
-            breaks.splice(joined, master_wav, brk, tag, w_, h_, out, vc, post)
+            breaks.splice(joined, master_wav, spl, tag, w_, h_, out, vc, post)
         else:
             run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(master_wav),
                  "-map", "0:v", "-map", "1:a"] + vcodec + ["-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest",
