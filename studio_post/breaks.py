@@ -78,56 +78,53 @@ def _quiet_curve(audio: Path):
     return 20 * np.log10(rms)
 
 
-def _snap(db, t: float, before: float = 0.8, after: float = 1.0, side: str = "near") -> tuple[float, bool]:
-    """Move a cut point into a real pause in the voice (the transcript's word times can be off by a few tenths).
-    side="after": the first pause after the anchor word, so the word is always finished;
-    side="before": the last pause before the anchor word; "near": the deepest dip close to t.
-    Returns (time, moved)."""
+def _voice_gaps(audio: Path | None, t0: float, t1: float) -> list[tuple[float, float]] | None:
+    """Gaps between spoken words in [t0, t1], from the Silero voice detector (it tells a word's soft ending from
+    a pause, which loudness alone cannot). None if the detector is unavailable."""
+    if audio is None:
+        return None
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+    except Exception:
+        return None
+    with wave.open(str(audio), "rb") as r:
+        sr, ch = r.getframerate(), r.getnchannels()
+        r.setpos(max(0, int(t0 * sr)))
+        x = np.frombuffer(r.readframes(int((t1 - max(0, t0)) * sr)), np.int16).reshape(-1, ch).astype(np.float32).mean(1) / 32768
+    y = np.interp(np.arange(0, len(x) / sr, 1 / 16000), np.arange(len(x)) / sr, x).astype(np.float32)
+    try:
+        sp = get_speech_timestamps(y, VadOptions(threshold=0.5, min_silence_duration_ms=40, speech_pad_ms=0,
+                                                 min_speech_duration_ms=60))
+    except Exception:
+        return None
+    a = max(0.0, t0)
+    spans = [(a + d["start"] / 16000, a + d["end"] / 16000) for d in sp]
+    return [(e0, s1) for (_, e0), (s1, _) in zip(spans, spans[1:])]
+
+
+def _snap(db, t: float, before: float = 0.3, after: float = 0.15, side: str = "near",
+          audio: Path | None = None) -> tuple[float, bool]:
+    """Cut exactly between two words. t is the transcript's word boundary (end of the anchor word, or start of
+    the anchor phrase). The edit tightens the gaps between words to a few hundredths of a second, so a 'pause'
+    search far from t lands inside other words. Instead: look only close to t; if the voice detector sees a gap
+    there, cut in the gap nearest t; otherwise cut at the quietest instant near t (a word joint is the softest
+    point), with distance from t costing 20 dB per second. Returns (time, moved)."""
     if t < 0:
         return t, False
+    gaps = [g for g in (_voice_gaps(audio, t - before - 0.5, t + after + 0.5) or [])
+            if g[1] > t - before and g[0] < t + after]
+    if gaps:
+        g = min(gaps, key=lambda g: abs((g[0] + g[1]) / 2 - t))
+        return float(min(max((g[0] + g[1]) / 2, t - before), t + after)), True
+    if db is None:
+        return t, False
     a, b = max(0, int((t - before) * 100)), min(len(db), int((t + after) * 100))
-    if b - a < 10:
+    if b - a < 4:
         return t, False
-    w = np.convolve(db[a:b], np.ones(6) / 6, mode="same")      # 60 ms
+    w = np.convolve(db[max(0, a - 2):b + 2], np.ones(3) / 3, mode="same")[2 if a >= 2 else 0:][:b - a]
     times = (a + np.arange(len(w))) / 100
-    if side in ("after", "before"):
-        r0, r1 = max(0, int((t - 3) * 100)), min(len(db), int((t + 3) * 100))
-        thr = float(np.median(db[r0:r1])) - 14                     # well under the speaking level around here
-        q = w < thr
-        runs, i = [], 0
-        while i < len(q):
-            if q[i]:
-                j = i
-                while j + 1 < len(q) and q[j + 1]:
-                    j += 1
-                if j - i + 1 >= 8:                                 # at least 80 ms of quiet
-                    runs.append((times[i], times[j]))
-                i = j + 1
-            else:
-                i += 1
-        if side == "after":
-            c = [r for r in runs if r[1] > t + 0.03 and r[0] >= t - 0.4]
-            good = [r for r in c if r[1] - r[0] >= 0.12]
-            r = good[0] if good else (max(c, key=lambda r: r[1] - r[0]) if c else None)
-            if r:
-                return float(r[0] + min((r[1] - r[0]) / 2, 0.2)), True
-        else:
-            c = [r for r in runs if r[0] < t - 0.03 and r[1] <= t + 0.4]
-            good = [r for r in c if r[1] - r[0] >= 0.12]
-            r = good[-1] if good else (max(c, key=lambda r: r[1] - r[0]) if c else None)
-            if r:
-                return float(r[1] - min((r[1] - r[0]) / 2, 0.2)), True
-        return t, False
-    score = w + 6.0 * np.abs(times - t)                          # a little closer wins over a little deeper
-    i = int(np.argmin(score[3:-3])) + 3
-    if w[i] > float(np.median(w)) - 8:                           # no real dip: leave it
-        return t, False
-    j0 = j1 = i                                                  # the middle of the quiet stretch
-    while j0 > 0 and w[j0 - 1] < w[i] + 4:
-        j0 -= 1
-    while j1 < len(w) - 1 and w[j1 + 1] < w[i] + 4:
-        j1 += 1
-    return float(times[(j0 + j1) // 2]), True
+    i = int(np.argmin(w + 20.0 * np.abs(times - t)))
+    return float(times[i]), True
 
 
 def _place(b: dict, words, find_phrase) -> tuple[float, float]:
@@ -165,12 +162,12 @@ def prepare(br, items: list[dict], words: list[dict] | None, find_phrase, base_p
         if db is not None and b.get("snap", True):  # land in the pause after the sentence, never inside a word
             t0, back0 = t, t_back
             side = "after" if "after_phrase" in b else "before" if "before_phrase" in b else "near"
-            dflt = {"after": (0.15, 1.5), "before": (1.5, 0.15), "near": (0.8, 1.0)}[side]
+            dflt = {"after": (0.3, 0.15), "before": (0.15, 0.3), "near": (0.3, 0.3)}[side]
             sb, sa = (b.get("snap_window") or dflt)
-            t, moved = _snap(db, t, float(sb), float(sa), side)
+            t, moved = _snap(db, t, float(sb), float(sa), side, audio)
             if t_back > t0:
-                bb, ba = (b.get("back_snap_window") or (1.5, 0.15))
-                t_back, _ = _snap(db, back0, float(bb), float(ba), "before")
+                bb, ba = (b.get("back_snap_window") or (0.15, 0.3))
+                t_back, _ = _snap(db, back0, float(bb), float(ba), "before", audio)
             elif t_back >= 0:
                 t_back = t
             if not moved and t >= 0:
