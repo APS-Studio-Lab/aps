@@ -115,6 +115,7 @@ def main():
     if not src.exists():
         die(f"source not found: {src}")
     work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     start, end = float(spec["start"]), float(spec["end"])
     dur = end - start if not a.preview else a.preview
     frames = read_segment(src, start, dur)
