@@ -37,7 +37,7 @@ body{direction:rtl;font-family:Tajawal;color:#fff;position:relative}
 #ev{position:absolute;top:320px;left:70px;right:70px;height:560px;border-radius:30px;overflow:hidden;
   background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.55);border:6px solid #fff}
 #ev img{width:100%;display:block}
-#evsrc{position:absolute;top:338px;left:92px;font:700 28px Tajawal;color:#fff;background:rgba(0,0,0,.72);padding:10px 18px 8px;border-radius:14px;direction:ltr}
+#evsrc{position:absolute;top:338px;right:92px;font:700 28px Tajawal;color:#fff;background:rgba(0,0,0,.72);padding:10px 18px 8px;border-radius:14px;direction:ltr}
 #pills{position:absolute;top:720px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:18px}
 .pill{font:900 50px/1 TajawalB;padding:22px 40px 18px;border-radius:999px;display:flex;gap:18px;align-items:center}
 .pill.ok{background:#17a35a;color:#fff}
@@ -73,7 +73,7 @@ if (D.big && D.big.top) R.setProperty("--bigtop", D.big.top + "px");
 $("count").innerHTML = D.counter || "";
 $("brand").textContent = D.brand || "";
 $("head").innerHTML = D.headline ? D.headline.text : "";
-$("steps").innerHTML = (D.steps || []).map((s, i) => `<div class="st"><div class="n">${s.n || i + 1}</div><div>${s.text}</div></div>`).join("");
+$("steps").innerHTML = (D.steps || []).map((s, i) => `<div class="st"><div class="n">${s.n || String(i + 1).replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d])}</div><div>${s.text}</div></div>`).join("");
 if (D.evidence) { $("evimg").src = D.evidence.image; $("evsrc").textContent = D.evidence.source; }
 $("pills").innerHTML = (D.pills || []).map(p => `<div class="pill ${p.ok ? "ok" : "no"}"><div class="i">${p.ok ? "✓" : "✕"}</div><div>${p.text}</div></div>`).join("");
 const stepEls = [...document.querySelectorAll(".st")], pillEls = [...document.querySelectorAll(".pill")];
