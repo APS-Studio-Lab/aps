@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- 9:16 "split" short layout. Two passes of the same page:
+     D.layer = "back"  -> opaque background: gradient, the big word that sits behind the presenter
+     D.layer = "front" -> transparent: counter, step list, evidence card, keyword pops, check/cross pills.
+     The presenter cutout is composited between the two by scripts/split_short.py.
+     All content and times come from window.D (seconds from the clip start). -->
+<style>
+@font-face{font-family:Cairo;src:url(../../brand/fonts/Cairo-Black.ttf);font-weight:900}
+@font-face{font-family:Tajawal;src:url(../../brand/fonts/Tajawal-Bold.ttf);font-weight:700}
+@font-face{font-family:TajawalB;src:url(../../brand/fonts/Tajawal-Black.ttf);font-weight:900}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:transparent}
+body{direction:rtl;font-family:Tajawal;color:#fff;position:relative}
+#bg{position:absolute;inset:0;background:radial-gradient(ellipse 90% 60% at 50% 58%,var(--c2) 0%,var(--c1) 55%,var(--c0) 100%)}
+#grain{position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.035) 1px,transparent 1px);background-size:5px 5px}
+#glow{position:absolute;left:90px;right:90px;top:820px;height:900px;border-radius:50%;
+  background:radial-gradient(ellipse at 50% 40%,rgba(245,180,0,.10),transparent 65%)}
+#big{position:absolute;left:0;right:0;top:var(--bigtop,740px);text-align:center;font:900 var(--bigsize,200px)/1 Cairo;letter-spacing:-2px;
+  color:#fff;white-space:nowrap}
+#big b{color:var(--gold);font-weight:900}
+/* front */
+#top{position:absolute;top:96px;left:56px;right:56px;display:flex;justify-content:space-between;align-items:center}
+.chip{font:900 40px/1 TajawalB;padding:18px 28px 14px;border-radius:999px}
+#count{background:var(--gold);color:#111}
+#count small{font:700 30px Tajawal;opacity:.75;margin-right:6px}
+#brand{font:700 34px Tajawal;color:rgba(255,255,255,.75)}
+#head{position:absolute;top:196px;left:60px;right:60px;font:900 74px/1.15 Cairo;text-align:center}
+#head b{color:var(--gold)}
+#steps{position:absolute;top:330px;left:110px;right:110px}
+.st{display:flex;align-items:center;gap:26px;height:92px;margin-bottom:14px;padding:0 30px;border-radius:26px;
+  background:rgba(255,255,255,.06);border:2px solid rgba(255,255,255,.12);font:700 48px Tajawal}
+.st .n{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font:900 34px TajawalB;
+  background:rgba(255,255,255,.12);color:#fff;flex:none}
+.st.on{background:rgba(245,180,0,.14);border-color:var(--gold)}
+.st.on .n{background:var(--gold);color:#111}
+#ev{position:absolute;top:320px;left:70px;right:70px;height:560px;border-radius:30px;overflow:hidden;
+  background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.55);border:6px solid #fff}
+#ev img{width:100%;display:block}
+#evsrc{position:absolute;top:338px;left:92px;font:700 28px Tajawal;color:#fff;background:rgba(0,0,0,.72);padding:10px 18px 8px;border-radius:14px;direction:ltr}
+#pills{position:absolute;top:720px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:18px}
+.pill{font:900 50px/1 TajawalB;padding:22px 40px 18px;border-radius:999px;display:flex;gap:18px;align-items:center}
+.pill.ok{background:#17a35a;color:#fff}
+.pill.no{background:var(--red);color:#fff}
+.pill .i{width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.95);display:grid;place-items:center;
+  font:900 38px/1 TajawalB}
+.pill.ok .i{color:#17a35a}.pill.no .i{color:var(--red)}
+#pop{position:absolute;left:0;right:0;top:1500px;display:flex;justify-content:center}
+#pop span{font:900 76px/1 Cairo;padding:24px 44px 30px;border-radius:30px;background:#fff;color:#111;
+  box-shadow:0 16px 40px rgba(0,0,0,.45)}
+#pop span.g{background:var(--gold)}
+</style></head><body>
+<div id="bg"></div><div id="grain"></div><div id="glow"></div><div id="big"></div>
+<div id="top"><div id="count" class="chip"></div><div id="brand"></div></div>
+<div id="head"></div>
+<div id="steps"></div>
+<div id="ev"><img id="evimg"></div><div id="evsrc"></div>
+<div id="pills"></div>
+<div id="pop"><span></span></div>
+<script src="../_lib/common.js"></script>
+<script>
+/*DATA*/
+const D = window.D, P = D.palette || {};
+const R = document.documentElement.style;
+R.setProperty("--c0", P.c0 || "#040906"); R.setProperty("--c1", P.c1 || "#0b1f17"); R.setProperty("--c2", P.c2 || "#17402f");
+R.setProperty("--gold", P.gold || "#f5b400"); R.setProperty("--red", P.red || "#ff4d52");
+const BACK = D.layer === "back";
+for (const id of BACK ? ["top", "head", "steps", "ev", "evsrc", "pills", "pop"] : ["bg", "grain", "glow", "big"])
+  $(id).style.display = "none";
+$("big").innerHTML = D.big ? D.big.text : "";
+if (D.big && D.big.size) R.setProperty("--bigsize", D.big.size + "px");
+if (D.big && D.big.top) R.setProperty("--bigtop", D.big.top + "px");
+$("count").innerHTML = D.counter || "";
+$("brand").textContent = D.brand || "";
+$("head").innerHTML = D.headline ? D.headline.text : "";
+$("steps").innerHTML = (D.steps || []).map((s, i) => `<div class="st"><div class="n">${s.n || i + 1}</div><div>${s.text}</div></div>`).join("");
+if (D.evidence) { $("evimg").src = D.evidence.image; $("evsrc").textContent = D.evidence.source; }
+$("pills").innerHTML = (D.pills || []).map(p => `<div class="pill ${p.ok ? "ok" : "no"}"><div class="i">${p.ok ? "✓" : "✕"}</div><div>${p.text}</div></div>`).join("");
+const stepEls = [...document.querySelectorAll(".st")], pillEls = [...document.querySelectorAll(".pill")];
+const popEl = $("pop").firstElementChild;
+
+function win(t, a, b, fi = .25, fo = .25) { return Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b)); }
+
+window.render = function (t) {
+  if (BACK) {
+    const b = D.big;
+    if (b) {
+      const p = win(t, b.at, b.until, .35, .4);
+      $("big").style.opacity = p;
+      $("big").style.transform = `scale(${0.82 + 0.18 * eBack(seg(t, b.at, b.at + .5)) + 0.04 * seg(t, b.at, b.until)})`;
+    }
+    return;
+  }
+  show($("top"), eOut(seg(t, 0.1, 0.5)), -30);
+  const h = D.headline;
+  if (h) show($("head"), win(t, h.at, h.until ?? 1e9, .35, .3), -24);
+  const s0 = D.steps_window || [0, 0];
+  const sw = win(t, s0[0], s0[1], .35, .35);
+  $("steps").style.opacity = sw;
+  stepEls.forEach((el, i) => {
+    const a = D.steps[i].at, p = eBack(seg(t, a - .05, a + .3));
+    el.style.opacity = sw * (0.25 + 0.75 * seg(t, a - .3, a));
+    el.style.transform = `translateX(${(1 - seg(t, a - .3, a + .1)) * -40}px) scale(${0.96 + 0.04 * p})`;
+    el.classList.toggle("on", t >= a);
+  });
+  const e = D.evidence;
+  if (e) {
+    const p = seg(t, e.at, e.at + .55), q = 1 - seg(t, e.until - .3, e.until);
+    $("ev").style.opacity = Math.min(1, p * 2) * q;
+    $("ev").style.transform = `translateY(${(1 - eOut(p)) * -120}px) rotate(${(1 - eOut(p)) * -3}deg)`;
+    $("evimg").style.transform = `translateY(${-(e.scroll || 0) * seg(t, e.at + .6, e.until)}px)`;
+    $("evsrc").style.opacity = seg(t, e.at + .4, e.at + .8) * q;
+  }
+  pillEls.forEach((el, i) => {
+    const pl = D.pills[i], p = seg(t, pl.at, pl.at + .35);
+    el.style.opacity = Math.min(1, p * 2) * (1 - seg(t, (pl.until ?? 1e9) - .25, pl.until ?? 1e9));
+    el.style.transform = `scale(${0.6 + 0.4 * eBack(p)})`;
+  });
+  const pop = (D.pops || []).find(k => t >= k.at - .05 && t < k.until);
+  if (pop) {
+    popEl.innerHTML = pop.text; popEl.className = pop.gold ? "g" : "";
+    const p = seg(t, pop.at - .05, pop.at + .2), o = 1 - seg(t, pop.until - .15, pop.until);
+    $("pop").style.opacity = Math.min(1, p * 2) * o;
+    $("pop").style.transform = `scale(${0.7 + 0.3 * eBack(p)}) rotate(${pop.tilt || 0}deg)`;
+  } else $("pop").style.opacity = 0;
+};
+window.render(0);
+</script></body></html>
