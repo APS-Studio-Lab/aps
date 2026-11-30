@@ -28,8 +28,11 @@ def check(outputs: dict[str, Path], report: dict) -> dict:
         }
         entry["av_diff_s"] = round(abs(entry["video_s"] - (entry["audio_s"] or 0)), 3)
         entry.update(loudness(path))
+        short = entry["video_s"] < 10  # integrated loudness needs seconds of speech: a pick-up shot is matched by ear
         entry["pass"] = entry["av_diff_s"] <= 0.05 and entry["integrated_lufs"] is not None and \
-            abs(entry["integrated_lufs"] + 14) <= 1.0 and entry["true_peak_dbfs"] <= -1.0
+            (short or abs(entry["integrated_lufs"] + 14) <= 1.0) and entry["true_peak_dbfs"] <= -1.0
+        if short:
+            entry["loudness_check"] = "skipped (clip under 10 s)"
         res[name] = entry
     report["qc"] = res
     return res
