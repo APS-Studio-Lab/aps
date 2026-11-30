@@ -44,12 +44,13 @@ installFilters();
 if (!D.name || !D.role) throw new Error("namecard needs name and role");
 if (D.photo && !D.photo_credit) throw new Error("a photo needs photo_credit (its source and licence)");
 const side = D.side || "left";
-const W = V ? innerWidth * 0.66 : innerWidth * 0.36;
+const W = V ? innerWidth * 0.54 : innerWidth * 0.36;   // 9:16: narrower, so it stays under the chin
 const H = W * (V ? 0.66 : 0.56);
 const X = V ? (innerWidth - W) / 2 - innerWidth * 0.03 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
-const Y = V ? innerHeight * 0.86 - H : innerHeight * 0.53 - H / 2;
+const Y = V ? innerHeight * 0.905 - H : innerHeight * 0.53 - H / 2;
 const s = makeSheet(document.body, { w: W, h: H, x: X, y: Y, rot: V ? -1.2 : (side === "left" ? -2.2 : 2.2),
                                      seed: D.seed || 21, rough: .22 });
+if (V) s.sheet.style.setProperty("--u", `calc(100vw / 880 * ${0.54 / 0.66})`);  // text shrinks with the card
 s.sheet.style.filter = "sepia(.35) saturate(1.08) brightness(.9) contrast(1.06)";  // sits in the set's light, not brighter than the video
 if (D.photo) s.holder.classList.add("withphoto");
 s.sheet.innerHTML = `

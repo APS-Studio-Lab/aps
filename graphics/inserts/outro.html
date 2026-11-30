@@ -3,7 +3,8 @@
 <link rel="stylesheet" href="inserts.css"><link rel="stylesheet" href="titlecard.css">
 <!-- Episode outro over a moving archive clip (data.bg_video), in the end-card style: the closing line inks in,
      a muted red stamp lands, the logo fades up small, then the lamp goes out.
-     D: line (required), line2?, stamp?, logo?, place? -->
+     D: line (required), line2?, stamp?, logo?, channel?, place?
+     A short end card (under 6 s) runs the same beats faster, so the channel name and logo are read before it ends. -->
 <style>
 #logo{width:calc(var(--u)*300);filter:brightness(.8) saturate(.9);margin-top:calc(var(--u)*46)}
 #st{position:relative;display:inline-block;margin-top:calc(var(--u)*30);font:calc(var(--u)*64)/1 Ruqaa;
@@ -12,7 +13,7 @@
 </style>
 </head><body>
 <div id="shade"></div>
-<div id="stack"><div class="ttl cream" id="l1"></div><div class="sub muted" id="l2"></div><div id="st"></div><img id="logo"></div>
+<div id="stack"><div class="ttl cream" id="l1"></div><div class="sub muted" id="l2"></div><div id="st"></div><img id="logo"><div class="sub cream" id="ch"></div></div>
 <script>/*DATA*/</script>
 <script src="inserts.js"></script><script src="titlecard.js"></script>
 <script>
@@ -20,21 +21,29 @@ if (!D.line) throw new Error("outro needs data.line");
 $("l1").textContent = D.line; $("l2").textContent = D.line2 || "";
 $("st").textContent = D.stamp || ""; if (!D.stamp) $("st").style.display = "none";
 if (D.logo) $("logo").src = D.logo; else $("logo").style.display = "none";
-if (V) { $("logo").style.width = 330 * U + "px"; $("l1").style.cssText = `font-size:${62 * U}px;white-space:nowrap`; }
+$("ch").textContent = D.channel || ""; if (!D.channel) $("ch").style.display = "none";
+if (V) {  // phone screen: big enough to read at a glance
+  $("logo").style.width = 380 * U + "px";
+  $("l1").style.cssText = `font-size:${84 * U}px;line-height:1.25`;
+  $("l2").style.cssText = `font-size:${52 * U}px;margin-top:${18 * U}px;opacity:0`;
+  $("ch").style.cssText = `font-size:${46 * U}px;margin-top:${14 * U}px;opacity:0`;
+}
 placeStack($("stack"), $("shade"));
 const dark = el("div", "", document.body); dark.id = "dark";
 const dust = dustLayer(20, 7);
+const q = DUR < 6 ? 0.45 : 1;                            // short end card: same beats, faster
 window.render = (t) => {
   // fades up from black; at the end the lamp flickers out
   const off = t < DUR - 1.2 ? 0 : t < DUR - 1.0 ? .6 : t < DUR - .85 ? .15 : t < DUR - .7 ? .8 : seg(t, DUR - .7, DUR - .2);
   dark.style.opacity = Math.max(1 - eOut(seg(t, 0, .6)), off);
   dust(t);
-  inkWords($("l1"), t, .7, .16);
-  $("l2").style.opacity = eOut(seg(t, 2.0, 2.6));
-  const k = seg(t, 2.9, 3.05);                            // stamp lands
+  inkWords($("l1"), t, .5 * q + .2, .16 * q);
+  $("l2").style.opacity = eOut(seg(t, 2.0 * q, 2.6 * q));
+  const k = seg(t, 2.9 * q, 3.05 * q);                    // stamp lands
   $("st").style.opacity = k;
   $("st").style.transform = `rotate(-7deg) scale(${1.35 - .35 * eOut(k)})`;
-  $("logo").style.opacity = .9 * eOut(seg(t, 3.6, 4.4));
+  $("logo").style.opacity = .9 * eOut(seg(t, 3.6 * q, 4.4 * q));
+  $("ch").style.opacity = eOut(seg(t, 3.9 * q, 4.6 * q));
 };
 window.render(0);
 </script></body></html>

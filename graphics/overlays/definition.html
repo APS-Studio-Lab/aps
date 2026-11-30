@@ -38,12 +38,13 @@ body{--u:calc(min(100vw,100vh)/1220)}
 installFilters();
 if (!D.term || !D.meaning) throw new Error("definition needs term and meaning");
 const side = D.side || "left";
-const W = V ? innerWidth * 0.66 : innerWidth * 0.36;
+const W = V ? innerWidth * 0.54 : innerWidth * 0.36;   // 9:16: narrower, so it stays under the chin
 const H = W * (V ? 0.74 : 0.56);
 const X = V ? (innerWidth - W) / 2 - innerWidth * 0.03 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
-const Y = V ? innerHeight * 0.86 - H : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
+const Y = V ? innerHeight * 0.905 - H : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
 const s = makeSheet(document.body, { w: W, h: H, x: X, y: Y, rot: V ? 1.0 : (side === "left" ? -1.8 : 1.8),
                                      seed: D.seed || 33, rough: .22 });
+if (V) s.sheet.style.setProperty("--u", `calc(100vw / 880 * ${0.54 / 0.66})`);  // text shrinks with the card
 s.sheet.style.filter = "sepia(.35) saturate(1.08) brightness(.9) contrast(1.06)";  // in the set's light, never brighter
 s.sheet.innerHTML = `
   <div class="redline"></div>

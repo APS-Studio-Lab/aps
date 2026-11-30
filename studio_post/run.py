@@ -89,7 +89,7 @@ def _cover(src: Path, w: int, h: int, out: Path, zoom: float = 1.0, anchor=(0.5,
     return out
 
 
-def _match_exposure(plate_v: Path, plate_h: Path, report: dict) -> None:
+def _match_exposure(plate_v: Path, plate_h: Path, report: dict, dim: float = 1.0) -> None:
     """In the episode the presenter stands in front of a dark wall; in the short the tall plate puts lit
     bookshelves right behind his head. Bring the set behind him in the short down to the episode's level, so he
     stands out of the room instead of sitting on the same plane as it."""
@@ -99,7 +99,7 @@ def _match_exposure(plate_v: Path, plate_h: Path, report: dict) -> None:
     gray = lambda im: cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32)
     lv = float(gray(v)[750:1600, 150:930].mean())    # behind head and shoulders in the 9:16 frame
     lh = float(gray(h)[150:800, 1000:1550].mean())   # behind him in the 16:9 frame (he stands right of centre)
-    g = float(np.clip(lh / max(lv, 1.0), 0.6, 1.0))
+    g = float(np.clip(lh / max(lv, 1.0), 0.6, 1.0)) * dim
     if g < 0.97:
         cv2.imwrite(str(plate_v), np.clip(v.astype(np.float32) * g, 0, 255).astype(np.uint8))
     report.setdefault("look", {})["tall_set_behind_presenter"] = f"{lv:.0f} -> {lv * g:.0f} (episode {lh:.0f})"
@@ -268,7 +268,7 @@ def main(argv=None):
         pv = cfg.get("preview")
         w0, w1 = (float(pv.get("start_s", 0)), float(pv.get("end_s", 60))) if pv else (0.0, n_frames / FPS)
         if mode == "words":  # cut the air between words and sentences, never into a word
-            if pv and w0 > 0:
+            if pv and w0 > 0 and pv.get("snap", True):  # snap: false = the window's ends were measured by hand
                 w0, w1 = joins.snap_window(program, w0, w1)
             scan = joins.frame_scan(mezz)
             src_cuts = joins.source_cuts(scan[0], track)
@@ -291,7 +291,7 @@ def main(argv=None):
         f0, f1 = int(float(pv.get("start_s", 0)) * FPS), int(float(pv.get("end_s", 60)) * FPS)
         takes = [(max(a, f0), min(b, f1)) for a, b in takes if b >= f0 and a <= f1]
         report.setdefault("edit", {})["preview"] = f"{pv.get('start_s', 0):.1f}–{pv.get('end_s', 60):.1f} s of the source"
-    _, master_wav = audio.cut_and_master(program, takes, work)
+    _, master_wav = audio.cut_and_master(program, takes, work, edge_fade=0.06 if pv else 0.0)
 
     cap_cfg = cfg.get("captions", {"enabled": False})
     tr_cfg = cfg.get("transcript", {})
@@ -373,7 +373,7 @@ def main(argv=None):
             # the short frames the presenter 1.42x closer, so the set sits further out of focus (stronger lens blur)
             bg_v = _cover(_path(bgc.get("image_v") or bgc["image_h"], base), 1080, 1920, work / "bg_v.png",
                           zoom, (0.5, anc[1]), lb * float(bgc.get("lens_blur_v_scale", 2.6)))
-            _match_exposure(bg_v, bg_h, report)
+            _match_exposure(bg_v, bg_h, report, float(bgc.get("tall_set_dim", 1.0)))
         else:
             bg_h = br.render_html(fill("background.html", W=1920, H=1080, PX="62%", PY="45%", LINE_BOTTOM=160,
                                        BOKEH=_bokeh(1920, 1080, 9, seed)), work / "bg_h.png", 1920, 1080)
