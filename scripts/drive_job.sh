@@ -25,6 +25,8 @@ echo "started $(date -u) run $GITHUB_RUN_ID" | rclone rcat "$INBOX/$JOB/_process
 
 mkdir -p "inbox/$JOB" out
 rclone copy "$INBOX/$JOB" "inbox/$JOB" --exclude "_*.txt" -q
+[ -f "inbox/$JOB/job.yaml" ] || { echo "STOPPED: job.yaml not readable yet; dispatch again in a minute"; exit 1; }
+started_md5=$(md5sum "inbox/$JOB/job.yaml" | cut -d' ' -f1)
 # inputs may sit loose in the inbox, referenced as ../<file> (e.g. a big export used by several jobs)
 python3 - "inbox/$JOB/job.yaml" <<'PY' | while IFS= read -r f; do rclone copyto "$INBOX/$f" "inbox/$f" -q; done
 import sys, yaml
@@ -58,7 +60,13 @@ rclone deletefile "$INBOX/$JOB/_live.txt" -q 2>/dev/null || true
 [ -f "work/$JOB/transcript_cache.json" ] && rclone copyto "work/$JOB/transcript_cache.json" "$INBOX/$JOB/transcript_cache.json" -q || true
 rclone deletefile "$INBOX/$JOB/_processing.txt" || true
 if [ "$code" -eq 0 ]; then
-  rclone moveto "$INBOX/$JOB" "$ARCHIVE/$JOB"
+  # a newer job.yaml uploaded while this one rendered stays in the inbox for the next run
+  now_md5=$(rclone cat "$INBOX/$JOB/job.yaml" 2>/dev/null | md5sum | cut -d' ' -f1)
+  if [ "$now_md5" = "$started_md5" ]; then
+    rclone moveto "$INBOX/$JOB" "$ARCHIVE/$JOB"
+  else
+    echo "A newer job.yaml is waiting in the inbox; not archived."
+  fi
   echo "Done: renders are in 02_Renders."
 else
   tail -40 run.log | rclone rcat "$INBOX/$JOB/_failed.txt"
