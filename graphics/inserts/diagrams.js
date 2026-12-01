@@ -14,6 +14,20 @@ function heading(W, V, D, ar, en, t, y) {
           { k: "text", x: W / 2, y: (y ?? (V ? 200 : 100)) + (V ? 50 : 46), s: en, size: 26, font: "Typewriter", bold: false, dim: true, t: t + .15 }];
 }
 
+// Draw in full-HD design units, then fit to the board (1600x900 or 900x1500). Sizes stay as written.
+function fit(S, sx, sy) {
+  const sp = (path) => { let i = 0; return path.replace(/-?\d+(\.\d+)?/g, (n) => (i++ % 2 ? +n * sy : +n * sx).toFixed(1)); };
+  return S.map((o) => {
+    const q = { ...o };
+    if (q.x != null) q.x *= sx; if (q.y != null) q.y *= sy;
+    if (q.c) q.c = [q.c[0] * sx, q.c[1] * sy];
+    if (q.r != null && q.k === "circle") q.r *= Math.min(sx, sy);
+    if (q.p) q.p = q.p.map((v, i) => v * (i % 2 ? sy : sx));
+    if (q.path) q.path = sp(q.path);
+    return q;
+  });
+}
+
 const DIAGRAMS = {
   // The napkin: a triangle between three cities (rows: «رسم مثلث», then each city as it is named)
   napkin(W, H, V, D) {
@@ -212,5 +226,133 @@ const DIAGRAMS = {
     S.push({ k: "strike", of: "lite", t: tx, dur: .3 }, { k: "strike", of: "ted", t: tx + .2, dur: .3 });
     S.push({ k: "text", x: W / 2, y: V ? 1340 : 800, s: D.result || "فشل", size: V ? 84 : 58, red: true, t: tx + .3 });
     return S.concat(credit(W, H, D, .5));
+  },
+  // Mintzberg: the planned road vs the road that really happened (beats: deliberate, emergent, pattern, learner)
+  two_roads(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [];
+    S.push(...heading(W, V, D, "طريقين للاستراتيجية", "Deliberate vs Emergent", .1, V ? 190 : 95));
+    const a = V ? [W / 2, 1500] : [W * .86, 640], b = V ? [W / 2, 430] : [W * .14, 640];   // start (now) -> goal
+    const td = T(D, "deliberate", .5);
+    S.push({ k: "dot", c: a, r: 16, t: td });
+    S.push({ k: "text", x: a[0] + (V ? 0 : 30), y: a[1] + (V ? 70 : -36), s: "النهارده", size: V ? 40 : 34, t: td });
+    S.push({ k: "arrow", p: [...a, ...b], t: td + .2, dur: .9, w: 5 });
+    S.push({ k: "text", x: V ? W / 2 + 190 : W / 2, y: V ? 960 : 560, s: "المخططة", size: V ? 50 : 46, t: td + .6 });
+    S.push({ k: "text", x: V ? W / 2 + 190 : W / 2, y: V ? 1006 : 600, s: "Deliberate", size: 26, font: "Typewriter", bold: false, dim: true, t: td + .7 });
+    const te = Math.max(T(D, "emergent", td + 2), td + 1.2);
+    const wig = V
+      ? `M${a[0]} ${a[1]} C${a[0] - 260} 1350 ${a[0] - 60} 1180 ${a[0] - 250} 1030 S ${a[0] - 120} 760 ${a[0] - 300} 640 S ${b[0] - 200} 500 ${b[0] - 230} 420`
+      : `M${a[0]} ${a[1]} C${W * .78} 880 ${W * .66} 760 ${W * .6} 850 S ${W * .44} 980 ${W * .38} 860 S ${W * .24} 740 ${W * .2} 860`;
+    S.push({ k: "path", path: wig, t: te, dur: 1.6, red: true, w: 6 });
+    const ex = V ? [b[0] - 230, 420] : [W * .2, 860];
+    S.push({ k: "dot", c: ex, r: 16, red: true, t: te + 1.6 });
+    S.push({ k: "text", x: V ? W / 2 + 190 : W * .5, y: V ? 1380 : 1005, s: "الناشئة", size: V ? 50 : 46, red: true, t: te + .5 });
+    S.push({ k: "text", x: V ? W / 2 + 190 : W * .5, y: V ? 1426 : 1042, s: "Emergent", size: 26, font: "Typewriter", bold: false, dim: true, t: te + .6 });
+    const tp = T(D, "pattern", -1);
+    if (tp >= 0) S.push({ k: "text", x: V ? ex[0] + 40 : ex[0], y: V ? ex[1] - 60 : ex[1] + 70, s: "اللي حصل فعلاً", size: V ? 40 : 34, red: true, t: tp });
+    const tl = T(D, "learner", -1);
+    if (tl >= 0) S.push({ k: "text", x: W / 2, y: V ? 1700 : 330, s: D.learner || "المدير هنا.. متعلّم مش قائد أوركسترا", size: V ? 40 : 36, bold: false, font: "AmiriR", t: tl });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, td + .5));
+  },
+
+  // the by-product: the game is struck, the tool they built for themselves is circled (beats: game, tool, notgame, real, byproduct)
+  byproduct(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [];
+    const g = V ? [W / 2, 560] : [W * .7, 470], k = V ? [W / 2, 1230] : [W * .3, 470];
+    const tg = T(D, "game", .4);
+    S.push({ k: "circle", c: g, r: V ? 210 : 190, t: tg, dur: .6 });
+    S.push({ k: "text", id: "game", x: g[0], y: g[1] - 10, s: D.game || "اللعبة", size: V ? 76 : 70, t: tg + .3 });
+    S.push({ k: "text", x: g[0], y: g[1] + 50, s: "Glitch", size: 30, font: "Typewriter", bold: false, dim: true, t: tg + .4 });
+    if (D.cost) { needCredit(D, "byproduct cost"); S.push({ k: "text", x: g[0], y: g[1] + (V ? 270 : 250), s: D.cost, size: V ? 40 : 34, bold: false, font: "AmiriR", dim: true, t: tg + .8 }); }
+    const tt = Math.max(T(D, "tool", tg + 1.5), tg + .8);
+    S.push(V ? { k: "arrow", p: [g[0], g[1] + 330, k[0], k[1] - 230], t: tt, dur: .5 }
+             : { k: "arrow", p: [g[0] - 220, g[1], k[0] + 210, k[1]], t: tt, dur: .5 });
+    S.push({ k: "text", x: k[0], y: k[1] - 10, s: D.tool || "أداة الشات", size: V ? 66 : 60, t: tt + .3 });
+    S.push({ k: "text", x: k[0], y: k[1] + 46, s: D.tool_note || "اللي بنوها لنفسهم", size: V ? 36 : 30, bold: false, font: "AmiriR", dim: true, t: tt + .5 });
+    const tn = Math.max(T(D, "notgame", tt + 1), tt + .4);
+    S.push({ k: "strike", of: "game", t: tn, dur: .3 });
+    const tr = Math.max(T(D, "real", tn + .8), tn + .3);
+    S.push({ k: "circle", c: k, r: V ? 200 : 180, t: tr, dur: .6, red: true, w: 6 });
+    const tb = T(D, "byproduct", tr + 1.5);
+    S.push({ k: "text", x: W / 2, y: V ? 1620 : 830, s: "المنتج الثانوي", size: V ? 64 : 58, red: true, t: tb });
+    S.push({ k: "text", x: W / 2, y: V ? 1672 : 878, s: "By-product", size: 28, font: "Typewriter", bold: false, dim: true, t: tb + .1 });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, tg + .5));
+  },
+
+  // the nervous system: scattered apps wired into one place (beats: center, apps, many, one)
+  nerve_hub(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [], c = V ? [W / 2, 900] : [W / 2, 540], R = V ? 380 : 330;
+    const apps = D.apps || ["Google Drive", "Gmail"], n = 10;
+    const tc = T(D, "center", .3);
+    S.push({ k: "text", x: W / 2, y: V ? 230 : 95, s: D.title || "المركز العصبي", size: V ? 60 : 50, t: tc });
+    S.push({ k: "text", x: W / 2, y: V ? 280 : 138, s: "One place for work", size: 26, font: "Typewriter", bold: false, dim: true, t: tc + .1 });
+    S.push({ k: "circle", c, r: V ? 110 : 95, t: tc + .2, dur: .6, w: 5 });
+    S.push({ k: "text", x: c[0], y: c[1] + 16, s: D.center || "Slack", size: V ? 50 : 44, font: "Typewriter", t: tc + .5 });
+    const pts = [...Array(n)].map((_, i) => { const a = -Math.PI / 2 + i / n * 2 * Math.PI; return [c[0] + R * Math.cos(a), c[1] + R * Math.sin(a) * (V ? 1 : .82), a]; });
+    const ta = Math.max(T(D, "apps", tc + 1.5), tc + .8), tm = Math.max(T(D, "many", ta + 1.5), ta + .6);
+    pts.forEach(([x, y, a], i) => {
+      const named = i < apps.length, t = named ? ta + i * .3 : tm + (i - apps.length) * .08;
+      S.push({ k: "dot", c: [x, y], r: 12, t });
+      if (named) S.push({ k: "text", x: x + (V ? 0 : Math.cos(a) * 30), y: y + (V ? -30 : Math.sin(a) * 40 - 8), s: apps[i], size: V ? 30 : 26, font: "Typewriter", bold: false,
+                         anchor: V || Math.abs(Math.cos(a)) < .3 ? "middle" : (Math.cos(a) > 0 ? "start" : "end"), t: t + .1 });
+    });
+    S.push({ k: "text", x: W / 2, y: V ? 1450 : H - 175, s: D.many || "برامج كتير كل يوم..", size: V ? 44 : 36, bold: false, font: "AmiriR", dim: true, t: tm + .4 });
+    const to = Math.max(T(D, "one", tm + 1.5), tm + .9);
+    pts.forEach(([x, y], i) => {
+      const f = (V ? 110 : 95) / Math.hypot(x - c[0], y - c[1]);
+      S.push({ k: "line", p: [x, y, c[0] + (x - c[0]) * f, c[1] + (y - c[1]) * f], t: to + i * .05, dur: .25, red: true, w: 4 });
+    });
+    S.push({ k: "text", x: W / 2, y: V ? 1540 : H - 70, s: D.one || "..بقوا في مكان واحد", size: V ? 48 : 40, red: true, t: to + .6 });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, tc + .5));
+  },
+
+  // bottom-up adoption: free for employees, it spreads, management ends up paying (beats: it, free, share, paid, bottom_up)
+  bottom_up(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [];
+    const yTop = V ? 520 : 250, yMid = V ? 930 : 520, yBot = V ? 1340 : 790, x = W / 2;
+    const ti = T(D, "it", .3);
+    S.push({ k: "text", id: "it", x, y: yTop, s: D.top_no || "يبيع للإدارات", size: V ? 54 : 50, t: ti });
+    S.push({ k: "strike", of: "it", t: ti + .9, dur: .3 });
+    const tf = Math.max(T(D, "free", ti + 1.5), ti + 1.2);
+    const people = V ? 5 : 7, span = V ? 760 : 1100;
+    for (let i = 0; i < people; i++) S.push({ k: "dot", c: [x - span / 2 + i * span / (people - 1), yBot], r: 15, t: tf + i * .08 });
+    S.push({ k: "text", x, y: yBot + 80, s: D.free || "نسخة ببلاش للموظفين", size: V ? 46 : 42, t: tf + .3 });
+    const ts = Math.max(T(D, "share", tf + 2), tf + .8);
+    for (let i = 0; i < people - 1; i++) {
+      const x0 = x - span / 2 + i * span / (people - 1), x1 = x0 + span / (people - 1);
+      S.push({ k: "path", path: `M${x0 + 18} ${yBot - 10} Q${(x0 + x1) / 2} ${yBot - 70} ${x1 - 18} ${yBot - 10}`, t: ts + i * .12, dur: .3, w: 3 });
+    }
+    S.push({ k: "text", x, y: yMid + 10, s: D.share || "الفرق بتشاركها مع بعض", size: V ? 42 : 38, bold: false, font: "AmiriR", t: ts + .5 });
+    const tp = Math.max(T(D, "paid", ts + 2), ts + .8);
+    S.push({ k: "text", x, y: yTop + (V ? 110 : 90), s: D.paid || "الإدارة تشتري المدفوعة", size: V ? 50 : 46, red: true, t: tp });
+    const tb = Math.max(T(D, "bottom_up", tp + 1.5), tp + .6);
+    const ax = V ? W - 110 : W * .14;
+    S.push({ k: "arrow", p: [ax, yBot, ax, yTop + 20], t: tb, dur: .6, red: true, w: 7 });
+    S.push({ k: "text", x: V ? W / 2 : ax, y: V ? 1560 : yBot + 160, s: "من تحت لفوق", size: V ? 54 : 44, red: true, t: tb + .3 });
+    S.push({ k: "text", x: V ? W / 2 : ax, y: V ? 1610 : yBot + 200, s: "Bottom-Up Adoption", size: 26, font: "Typewriter", bold: false, dim: true, t: tb + .4 });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, ti + .5));
+  },
+
+  // a list of questions written one by one (beats q0..qn), optional closing line (beat close)
+  questions(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [];
+    S.push(...heading(W, V, D, D.title || "المجلس", D.title_en || "The Council", .1, V ? 220 : 110));
+    const qs = D.rows || [], top = V ? 520 : 300, gap = V ? 210 : 140;
+    let last = .5;
+    qs.forEach((q, i) => {
+      const t = Math.max(T(D, `q${i}`, .6 + i * 1.4), last); last = t + .3;
+      S.push({ k: "text", x: V ? W - 70 : W * .78, y: top + i * gap, s: "؟", size: V ? 70 : 62, red: true, anchor: "start", t });
+      S.push({ k: "text", x: V ? W - 120 : W * .76, y: top + i * gap, s: q, size: V ? 40 : 46, anchor: "end", t: t + .05 });
+    });
+    const tc = T(D, "close", -1);
+    if (tc >= 0 && D.close) {
+      S.push({ k: "line", p: [W * .2, top + qs.length * gap - (V ? 40 : 50), W * .8, top + qs.length * gap - (V ? 40 : 50)], t: tc, dur: .4, red: true, w: 3 });
+      S.push({ k: "text", x: W / 2, y: top + qs.length * gap + (V ? 50 : 30), s: D.close, size: V ? 44 : 40, red: true, t: tc + .2 });
+    }
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .5));
   },
 };

@@ -138,8 +138,72 @@ def _over_video(bg: Path, layer: Path, out: Path, w: int, h: int, seconds: float
     return out
 
 
+def capture_page(browser, data: dict, work: Path, tag: str) -> None:
+    """Evidence from the live page: open data['url'], find data['hl_text'] on it, crop the real page around that line
+    and mark it. Fails loudly if the page or the line is not there: evidence is never recreated."""
+    import cv2
+    url, needle = data.get("url"), data.get("hl_text")
+    if not url:
+        raise StageError("evidence needs 'image' (a screenshot of the real page) or 'url'")
+    vw = int(data.get("viewport", 1100))
+    page = browser.browser.new_page(viewport={"width": vw, "height": 1400}, device_scale_factor=1.5,
+                                    user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                               "Chrome/124.0 Safari/537.36")
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(int(data.get("wait_ms", 4000)))
+        box = None
+        if needle:   # the exact words, not their whole paragraph
+            b = page.evaluate("""(n) => {
+              const norm = (x) => x.replace(/\\s+/g, ' ');
+              const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let t = w.nextNode(); t; t = w.nextNode()) {
+                const i = norm(t.data).indexOf(n);
+                if (i < 0 || !t.parentElement || !t.parentElement.offsetParent) continue;
+                t.parentElement.scrollIntoView({block: 'center'});
+                const r = document.createRange(); r.setStart(t, i); r.setEnd(t, Math.min(t.length, i + n.length));
+                const q = r.getBoundingClientRect();
+                return {x: q.x, y: q.y + scrollY, w: q.width, h: q.height};
+              }
+              return null; }""", needle)
+            if not b:
+                raise StageError(f"evidence: the line to highlight is not on the page ({len(needle)} chars)")
+            box = (b["x"], b["y"], b["w"], b["h"])
+        shot = work / f"evidence_{tag}_full.png"
+        page.screenshot(path=str(shot), full_page=True)
+    except StageError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise StageError(f"evidence: could not capture the page ({type(e).__name__})") from e
+    finally:
+        page.close()
+    im = cv2.imread(str(shot))
+    if im is None:
+        raise StageError("evidence: page capture is not readable")
+    k = im.shape[1] / vw                                   # css px -> image px
+    ar = float(data.get("page_aspect", 0.78))              # width / height of the clipping
+    x0 = int(data.get("crop_x", [0, vw])[0] * k); x1 = int(data.get("crop_x", [0, vw])[1] * k)
+    cw = x1 - x0; ch = int(cw / ar)
+    if box:
+        cy = (box[1] + box[3] / 2) * k
+        y0 = int(max(0, min(im.shape[0] - ch, cy - ch * float(data.get("hl_at", 0.4)))))
+    else:
+        y0 = int(data.get("crop_y", 0) * k)
+    crop = im[y0:y0 + ch, x0:x1]
+    out = work / f"evidence_{tag}.png"
+    cv2.imwrite(str(out), crop)
+    data["image"] = out.resolve().as_uri()
+    data["aspect"] = (crop.shape[1] / crop.shape[0]) * 0.82 / 0.90   # print area is 90% x 82% of the sheet
+    if box:
+        pad = 6 * k
+        data["hl"] = [max(0, (box[0] * k - pad - x0) / crop.shape[1]), max(0, (box[1] * k - pad - y0) / crop.shape[0]),
+                      min(1, (box[2] * k + 2 * pad) / crop.shape[1]), min(1, (box[3] * k + 2 * pad) / crop.shape[0])]
+
+
 def render(browser, kind: str, data: dict, seconds: float, work: Path, tag: str) -> tuple[Path, Path]:
     data = dict(data, seconds=seconds)
+    if kind == "evidence" and not data.get("image"):
+        capture_page(browser, data, work, tag)
     bg = data.pop("bg_video", None)
     if bg:  # a moving archive clip behind a transparent graphics layer
         bg = Path(str(bg).replace("file://", ""))
