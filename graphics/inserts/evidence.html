@@ -22,7 +22,7 @@ if (D.baked) {   // style: book: the real page's ink already printed into the op
       <filter id="hlr"><feTurbulence baseFrequency=".04" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="9"/></filter></defs>
       ${D.hl_poly ? `<polygon points="${D.hl_poly.map(p => p.join(",")).join(" ")}" fill="#f0c93a" opacity=".62" clip-path="url(#wipe)" filter="url(#hlr)"/>` : ""}
     </svg>
-    <div class="srcline ink ltr" style="position:absolute;left:4%;bottom:3%;color:#e9dcc0;opacity:.85">${D.source}</div></div>`);
+    <div class="srcline ink ltr" style="position:absolute;left:4%;bottom:3%;color:#2b1d10;opacity:.8;text-shadow:0 0 6px rgba(240,220,180,.6)">${D.source}</div></div>`);
   const xs = (D.hl_poly || [[0, 0]]).map(p => p[0]), xa = Math.min(...xs), xb = Math.max(...xs);
   const rtl = !!D.hl_rtl;
   window.render = (t) => {
@@ -32,7 +32,7 @@ if (D.baked) {   // style: book: the real page's ink already printed into the op
     for (const id of ["bi", "bs"]) { const e = document.getElementById(id); e.style.transform = tf; e.style.transformOrigin = org; }
     document.getElementById("bk").style.opacity = Math.min(1, t / .35);
     const k = Math.max(0, Math.min(1, (t - 1.1) / .6)), r = document.getElementById("wr");
-    r.setAttribute("x", rtl ? xb - (xb - xa) * k - 20 : xa - 20); r.setAttribute("width", (xb - xa) * k + 40);
+    r.setAttribute("x", rtl ? xb - (xb - xa) * k - 20 : xa - 20); r.setAttribute("width", k > 0 ? (xb - xa) * k + 40 : 0);
   };
 } else {
 Scene.build("layout_table.jpeg", { push: 0.06, panY: -0.008 });

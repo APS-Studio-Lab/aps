@@ -43,6 +43,9 @@ def _page(kind: str, data: dict, work: Path, tag: str) -> Path:
 # Surfaces measured in the archive plates (1376 x 768 px). Print lands inside region (u0, u1, v0, v1).
 BOOK_TOP = [[826, 186], [850, 176], [905, 174], [1010, 197], [1110, 224], [1212, 252]]
 BOOK_BOT = [[592, 474], [650, 487], [750, 508], [850, 530], [960, 556], [1075, 584]]
+# book_open_flat.jpeg (overhead, near-flat): the right-hand page
+FLAT_TOP = [[698, 90], [905, 89], [1112, 88]]
+FLAT_BOT = [[698, 675], [905, 675], [1115, 674]]
 PRESS_L = [[470, 378], [440, 430], [405, 490], [350, 580], [300, 670], [250, 768]]
 PRESS_R = [[1040, 420], [1020, 470], [1003, 530], [990, 600], [970, 680], [948, 768]]
 FONTS_URI = (REPO / "brand" / "fonts").resolve().as_uri()
@@ -277,8 +280,11 @@ def book_page(data: dict, work: Path, tag: str) -> None:
     import cv2
     import numpy as np
     from . import printplate
-    region = tuple(data.get("book_region", (0.10, 0.92, 0.07, 0.93)))
-    P = printplate.surface("rows", BOOK_TOP, BOOK_BOT, region)
+    flat = (PLATES / "book_open_flat.jpeg").exists() and data.get("book_plate", "flat") == "flat"
+    plate = PLATES / ("book_open_flat.jpeg" if flat else "bound_volume.jpeg")
+    region = tuple(data.get("book_region", (0.07, 0.93, 0.06, 0.94) if flat else (0.10, 0.92, 0.07, 0.93)))
+    P = printplate.surface("rows", FLAT_TOP if flat else BOOK_TOP, FLAT_BOT if flat else BOOK_BOT, region)
+    data.setdefault("book_zoom", 1.35 if flat else 1.9)
     pw = np.linalg.norm(P(1, .5) - P(0, .5)); ph = np.linalg.norm(P(.5, 1) - P(.5, 0))
     im = cv2.imread(data.pop("_crop"), cv2.IMREAD_GRAYSCALE).astype(np.float32)
     # re-cut to the page's own shape so the print is not stretched
@@ -297,7 +303,7 @@ def book_page(data: dict, work: Path, tag: str) -> None:
     a = np.clip((paper - im) / max(paper - ink, 1), 0, 1) ** 0.8
     rgba = np.zeros(im.shape + (4,), np.uint8); rgba[..., 3] = (a * 255).astype(np.uint8)
     scale = 2
-    out = printplate.bake(PLATES / "bound_volume.jpeg", rgba, P, work / f"evidence_{tag}_book.jpg", scale=scale)
+    out = printplate.bake(plate, rgba, P, work / f"evidence_{tag}_book.jpg", scale=scale)
     data["baked"] = out.resolve().as_uri()
     pl = cv2.imread(str(out))
     data["plate_wh"] = [pl.shape[1], pl.shape[0]]
