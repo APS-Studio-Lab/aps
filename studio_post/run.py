@@ -248,6 +248,34 @@ def _preflight(cfg: dict, base: Path, work: Path) -> None:
                 c["pdf"] = str(_path(c["pdf"], base).resolve())
     if missing:
         raise StageError("before rendering: " + "; ".join(missing))
+    # evidence pages are captured now: a page or line that is not there stops the job in seconds
+    from . import inserts as ins
+    ev = [(i, c) for i, c in enumerate(cfg.get("inserts", []) or []) if c.get("insert") == "evidence" and (c.get("url") or c.get("pdf"))]
+    if ev:
+        with Browser() as br:
+            for i, c in ev:
+                tries = [{k: c[k] for k in ("url", "pdf", "page", "hl_text", "source") if k in c}] + list(c.get("alternates") or [])
+                errs = []
+                for t in tries:
+                    d = {k: v for k, v in c.items() if k not in ("url", "pdf", "page", "hl_text", "source", "alternates")}
+                    d.update(t)
+                    try:
+                        if d.get("pdf"):
+                            ins.capture_pdf(d, work, f"pre{i}")
+                        else:
+                            ins.capture_page(br, d, work, f"pre{i}")
+                    except StageError as e:
+                        errs.append(str(e)); continue
+                    crop = d.pop("_crop")
+                    for k in ("url", "pdf", "page", "hl_text", "alternates"):
+                        d.pop(k, None)
+                    d["image"] = crop
+                    c.clear(); c.update(d)
+                    break
+                else:
+                    missing.append(f"evidence {i}: " + " | ".join(errs))
+    if missing:
+        raise StageError("before rendering: " + "; ".join(missing))
 
 
 def main(argv=None):

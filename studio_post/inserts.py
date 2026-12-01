@@ -170,7 +170,8 @@ def capture_page(browser, data: dict, work: Path, tag: str) -> None:
               }
               return null; }""", needle)
             if not b:
-                raise StageError(f"evidence: the line to highlight is not on the page ({len(needle)} chars)")
+                title = (page.title() or "")[:80]
+                raise StageError(f"evidence: the line to highlight is not on the page ({len(needle)} chars; page title: {title!r})")
             box = (b["x"], b["y"], b["w"], b["h"])
         shot = work / f"evidence_{tag}_full.png"
         page.screenshot(path=str(shot), full_page=True)
