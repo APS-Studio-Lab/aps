@@ -1,0 +1,178 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../inserts/inserts.css">
+<!-- 9:16 "case file" short: the archive world around a presenter cut out from green screen.
+     Two passes of this page (scripts/case_short.py composites the presenter between them):
+       D.layer = "back"  -> the set: archive plate with lens blur, lamp, and the big word printed into the dark
+       D.layer = "front" -> transparent: case tag, index card, the real evidence page, scraps, subtitles, dust
+     Everything is paper, ink and light. Content and times (seconds from the clip start) come from window.D. -->
+<style>
+html,body{background:transparent}
+body.back{background:#0d0906}
+#big{position:absolute;left:0;right:0;text-align:center;white-space:nowrap;direction:rtl;
+  font:900 calc(var(--u)*var(--bigsize,170))/1 Cairo;color:#e9dcc0;letter-spacing:calc(var(--u)*-1);
+  background:linear-gradient(180deg,#fff2d6 0%,#d8b36a 55%,#8a6a35 100%);-webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;filter:url(#oldink) drop-shadow(0 0 calc(var(--u)*18) rgba(255,190,90,.35))}
+#big b{font-weight:900}
+/* front */
+#file{position:absolute;top:calc(var(--u)*44);left:calc(var(--u)*40);font:calc(var(--u)*19)/1.3 Typewriter;
+  color:rgba(240,225,195,.82);letter-spacing:calc(var(--u)*2);direction:ltr}
+#file span{font:700 calc(var(--u)*24)/1 Amiri;letter-spacing:0;color:#f0e1c3;margin-left:calc(var(--u)*6)}
+#tag{position:absolute;top:calc(var(--u)*-10);right:calc(var(--u)*58);width:calc(var(--u)*150);transform-origin:50% 0}
+#tag .string{position:absolute;left:50%;top:0;width:calc(var(--u)*2);height:calc(var(--u)*60);background:#c9b48a;opacity:.85}
+#tag .body{position:absolute;top:calc(var(--u)*52);left:0;width:100%;height:calc(var(--u)*92);
+  background:url(../../00_Brand/archive/newsprint_blank.jpeg) center/cover;filter:sepia(.75) saturate(1.4) brightness(.92);
+  clip-path:polygon(18% 0,82% 0,100% 18%,100% 100%,0 100%,0 18%);box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+#tag .hole{position:absolute;top:calc(var(--u)*8);left:50%;width:calc(var(--u)*14);height:calc(var(--u)*14);margin-left:calc(var(--u)*-7);
+  border-radius:50%;background:#1a120b;box-shadow:0 0 0 calc(var(--u)*3) #b9a274}
+#tag .txt{position:absolute;top:calc(var(--u)*30);left:0;right:0;text-align:center;direction:rtl;font:700 calc(var(--u)*30)/1 Amiri}
+#tag .txt small{display:block;font:calc(var(--u)*15)/1.2 Typewriter;direction:ltr;letter-spacing:calc(var(--u)*2);margin-top:calc(var(--u)*6)}
+.line{font:700 calc(var(--u)*34)/1.25 Amiri;display:flex;align-items:center;gap:calc(var(--u)*14);padding:calc(var(--u)*6) 0}
+.line .no{font:calc(var(--u)*26)/1 Courier;opacity:.75;width:calc(var(--u)*36);direction:ltr}
+.title{font:900 calc(var(--u)*40)/1.1 Cairo;margin-bottom:calc(var(--u)*10)}
+.print{position:absolute;inset:4% 4% 11% 4%;background-size:100% auto;background-position:top center;background-repeat:no-repeat;
+  filter:grayscale(1) contrast(1.2) brightness(1.04) sepia(.28);mix-blend-mode:multiply}
+.srcline{position:absolute;left:5%;right:5%;bottom:3.5%;font:calc(var(--u)*20) Typewriter;opacity:.85}
+.stamp{font:calc(var(--u)*58)/1 Ruqaa;padding:calc(var(--u)*12) calc(var(--u)*26) calc(var(--u)*4);filter:url(#rough);color:#b0160e;border-color:#b0160e;background:rgba(176,22,14,.06)}
+#sub{position:absolute;left:calc(var(--u)*40);right:calc(var(--u)*40);top:calc(var(--u)*1080);text-align:center;direction:rtl;
+  font:900 calc(var(--u)*50)/1.25 Cairo;color:#fff;text-shadow:0 calc(var(--u)*3) calc(var(--u)*14) rgba(0,0,0,.95),0 0 calc(var(--u)*3) rgba(0,0,0,.9)}
+#sub b{color:#f3bf4e}
+#flash{position:absolute;inset:0;background:radial-gradient(ellipse 70% 50% at 70% 25%,rgba(255,214,150,.95),rgba(255,150,60,.35) 45%,rgba(0,0,0,0) 75%);
+  mix-blend-mode:screen;opacity:0}
+</style></head><body>
+<script>/*DATA*/</script>
+<script src="../inserts/inserts.js"></script>
+<script>
+const BACK = D.layer === "back";
+document.body.classList.toggle("back", BACK);
+const u = parseFloat(getComputedStyle(document.body).getPropertyValue("--u")) || innerWidth / 780;
+const Ux = (n) => n * innerWidth / 780;            // portrait unit in px
+
+if (BACK) {
+  Scene.build(D.plate || "archive_hall.jpeg", { push: D.push ?? 0.05, panY: -0.01, posX: D.plateX ?? 0.5 });
+  Scene.plate.style.filter = `blur(${Ux(D.plate_blur ?? 4)}px) brightness(${D.plate_bright ?? 0.82}) saturate(.9)`;
+  // the scene's own dust, grain and vignette go over the presenter, so they live in the front pass / the finish
+  document.querySelectorAll(".dust,.vignette,canvas.grain").forEach((e) => (e.style.display = "none"));
+  Scene.dust = []; Scene.grain = el("canvas", "", null); Scene.grain.width = Scene.grain.height = 1;
+  if (D.big) {
+    const b = el("div", "", Scene.cam, D.big.text); b.id = "big";
+    b.style.top = Ux(D.big.top ?? 430) + "px";
+    if (D.big.size) b.style.setProperty("--bigsize", D.big.size);
+  }
+  bindRender((t) => {
+    const b = $("big"), g = D.big;
+    if (b) {
+      const p = seg(t, g.at, g.at + .6), q = 1 - seg(t, g.until - .5, g.until);
+      b.style.opacity = eOut(p) * q * (0.92 + 0.08 * Math.sin(t * 23));     // lamp flicker on the ink
+      b.style.transform = `scale(${1.08 - 0.08 * eOut(p) + 0.03 * seg(t, g.at, g.until)})`;
+    }
+  });
+} else {
+  installFilters();
+  const stage = el("div", "", document.body); stage.style.cssText = "position:absolute;inset:0";
+  // case file line and the hanging tag
+  const file = el("div", "", stage, `CASE FILE <span>${D.file || ""}</span>`); file.id = "file";
+  const tag = el("div", "", stage, `<div class="string"></div><div class="body"><div class="hole"></div>
+    <div class="txt ink">${D.tag || ""}<small>${D.tag_small || ""}</small></div></div>`); tag.id = "tag";
+  // index card: the steps
+  let card = null, ticks = [];
+  if (D.card) {
+    const C = D.card, W = Ux(560), H = Ux(130 + 62 * C.lines.length);
+    card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(10), y: Ux(150), rot: 1.6, seed: 7, rough: .3 });
+    card.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:${Ux(26)}px ${Ux(34)}px">
+      <div class="title">${C.title}</div><div class="rule thin" style="margin-bottom:${Ux(10)}px"></div>
+      ${C.lines.map((l, i) => `<div class="line"><span class="no">0${i + 1}</span><span>${l.text}</span></div>`).join("")}</div>
+      <svg class="draw" viewBox="0 0 ${W} ${H}">${C.lines.map((l, i) => {
+        const y = Ux(26) + Ux(60) + Ux(12) + i * Ux(54.5) + Ux(27), x = W - Ux(34) - Ux(300);
+        return `<path class="pencil" stroke-width="${Ux(5)}" d="M${x} ${y} l${Ux(13)} ${Ux(14)} l${Ux(30)} ${-Ux(34)}"/>`;
+      }).join("")}</svg>`;
+    ticks = [...card.sheet.querySelectorAll("path")];
+    card.lines = [...card.sheet.querySelectorAll(".line")];
+  }
+  // the real page, printed on newsprint
+  let ev = null, hl = null, st = null;
+  if (D.evidence) {
+    const E = D.evidence, ar = E.aspect || 0.8;
+    let W = Ux(600), H = W / ar * 0.92 + Ux(40);
+    if (H > Ux(D.evidence.max_h || 500)) { H = Ux(D.evidence.max_h || 500); }
+    ev = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31, rough: .35 });
+    ev.sheet.innerHTML = `<div class="print" style="background-image:url('${E.image}')"></div>
+      <div class="srcline ink ltr">${E.source}</div>`;
+    if (E.hl) {
+      const [x, y, w, h] = E.hl; hl = el("div", "hl", ev.sheet);
+      hl.style.cssText += `left:${4 + x * 92}%;top:calc(4% + ${y} * ${W * 0.92}px);width:${w * 92}%;height:${h * W * 0.92}px`;
+    }
+    if (E.stamp) { st = el("div", "stamp", ev.sheet, E.stamp.text); st.style.cssText += `left:${E.stamp.x ?? 8}%;top:${E.stamp.y ?? 22}%`; }
+  }
+  // a scrap with a pencil cross
+  let scrap = null, cross = [];
+  if (D.scrap) {
+    const W = Ux(330), H = Ux(120);
+    scrap = makeSheet(stage, { w: W, h: H, x: Ux(D.scrap.x ?? 40), y: Ux(D.scrap.y ?? 545), rot: 4, seed: 12, rough: .8 });
+    scrap.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:0;display:grid;place-items:center;font:700 ${Ux(38)}px Amiri">${D.scrap.text}</div>
+      <svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
+      <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>`;
+    cross = [...scrap.sheet.querySelectorAll("path")];
+  }
+  const sub = el("div", "", stage); sub.id = "sub";
+  const flash = el("div", "", document.body); flash.id = "flash";
+  const dust = [], r = rng(5);
+  for (let i = 0; i < 30; i++) {
+    const d = el("div", "dust", document.body), s = (1.5 + r() * 4) * Ux(1);
+    d.style.width = d.style.height = s + "px";
+    dust.push({ d, x: r() * innerWidth, y: r() * innerHeight, vx: (r() - .5) * 8, vy: -4 - r() * 10, a: .15 + r() * .45 });
+  }
+
+  window.render = (t) => {
+    file.style.opacity = seg(t, .2, .8);
+    // tag drops in on its string, then sways
+    const tp = seg(t, D.tag_at ?? .3, (D.tag_at ?? .3) + .7);
+    const sway = Math.sin(t * 1.9) * 2.2 * tp + (1 - tp) * 14 * Math.sin(tp * 9);
+    tag.style.transform = `translateY(${(1 - eOut(tp)) * -Ux(170)}px) rotate(${sway}deg)`;
+    if (card) {
+      const C = D.card;
+      placeSheet(card, t, C.at, { from: [0.4, -0.35], dur: .7, startRot: 10 });
+      const out = seg(t, C.until - .45, C.until);
+      card.holder.style.opacity = t < C.at ? 0 : 1 - out;
+      card.holder.style.transform += ` translateY(${-eInOut(out) * Ux(500)}px)`;
+      C.lines.forEach((l, i) => {
+        card.lines[i].style.opacity = 0.18 + 0.82 * seg(t, l.at - .25, l.at + .05);
+        drawPath(ticks[i], t, l.at + .05, .28);
+      });
+    }
+    if (ev) {
+      const E = D.evidence;
+      placeSheet(ev, t, E.at, { from: [-0.25, -0.6], dur: .8, startRot: -12 });
+      ev.holder.style.opacity = t < E.at ? 0 : 1;
+      const k = seg(t, E.at + .9, E.until ?? 1e9);
+      ev.sheet.querySelector(".print").style.backgroundPosition = `center ${-(E.scroll || 0) * eInOut(k)}px`;
+      if (hl) stroke(hl, t, E.hl_at ?? E.at + 1.0, .5, false);
+      if (st) thump(st, t, E.stamp.at, -9);
+    }
+    if (scrap) {
+      placeSheet(scrap, t, D.scrap.at, { from: [-0.6, 0.1], dur: .5, startRot: 18 });
+      cross.forEach((p, i) => drawPath(p, t, D.scrap.cross_at + i * .18, .2));
+    }
+    // documentary subtitles: one line at a time, words set as they are said
+    const s = (D.subs || []).find((x) => t >= x.at && t < x.until);
+    if (s) {
+      if (sub._s !== s) {
+        const gold = new Set(s.gold || []);
+        sub.innerHTML = s.text.trim().split(/\s+/).map((w) => gold.has(w) ? `<b>${w}</b>` : `<span>${w}</span>`).join(" ");
+        sub._s = s; sub._w = [...sub.children];
+      }
+      sub._w.forEach((w, i) => (w.style.opacity = clamp((t - s.at - i * (s.per ?? .1)) / .1)));
+      sub.style.opacity = 1 - seg(t, s.until - .12, s.until);
+    } else sub.style.opacity = 0;
+    const f = (D.flashes || []).reduce((m, a) => Math.max(m, Math.exp(-Math.pow((t - a) / .09, 2))), 0);
+    flash.style.opacity = f * .85;
+    for (const p of dust) {
+      const xx = (p.x + p.vx * t * Ux(3) + innerWidth) % innerWidth;
+      const yy = (p.y + p.vy * t * Ux(3) + innerHeight * 4) % innerHeight;
+      p.d.style.transform = `translate(${xx}px,${yy}px)`;
+      p.d.style.opacity = p.a * (0.6 + 0.4 * Math.sin(t * 2 + p.x));
+    }
+  };
+}
+window.render && window.render(0);
+</script></body></html>

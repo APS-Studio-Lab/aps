@@ -1,0 +1,350 @@
+"""Render a 9:16 "case file" short: the archive set behind, the presenter cut out from green screen and lit into it
+(back glow, warm rim, light wrap, matched grade), paper/ink objects in front, camera punch-ins, film finish and a
+synthesised sound bed (graphics/shorts/case.html; content and times from a spec JSON).
+
+  python scripts/case_short.py spec.json source.mp4 out.mp4 [--work DIR] [--preview S] [--gfx-offset S]
+
+Evidence is always a screenshot of the real page (Chromium opens evidence.url), never a recreation.
+Fails loudly if the source, the green screen, a plate or the evidence page is missing.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import wave
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from studio_post.ingest import TONEMAP  # noqa: E402
+from studio_post.keyer import Keyer, despill, grade  # noqa: E402
+from studio_post.util import FPS, REPO, Browser  # noqa: E402
+
+W, H = 1080, 1920
+TEMPLATE = REPO / "graphics" / "shorts" / "case.html"
+SR = 48000
+
+
+def die(msg: str):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------- source
+def read_segment(src: Path, start: float, dur: float) -> np.ndarray:
+    tr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
+                         "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout.strip()
+    vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + [f"fps={FPS}", "scale=1920:1080:flags=lanczos", "format=bgr24"])
+    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
+                        "-vf", vf, "-f", "rawvideo", "-"], capture_output=True)
+    if p.returncode:
+        die(f"could not read the source: {p.stderr.decode(errors='replace')[-300:]}")
+    fr = np.frombuffer(p.stdout, np.uint8)
+    n = fr.size // (1920 * 1080 * 3)
+    if n == 0:
+        die("no frames in the requested window")
+    return fr[: n * 1920 * 1080 * 3].reshape(n, 1080, 1920, 3)
+
+
+# ---------------------------------------------------------------- pages
+def page_for(spec: dict, layer: str, work: Path, dur: float) -> Path:
+    data = {k: v for k, v in spec.items() if k not in ("source", "start", "end")}
+    data.update(layer=layer, seconds=dur)
+    html = TEMPLATE.read_text(encoding="utf-8")
+    html = html.replace("<head>", f'<head><base href="{TEMPLATE.parent.resolve().as_uri()}/">', 1)
+    html = html.replace("/*DATA*/", "window.D = " + json.dumps(data, ensure_ascii=False) + ";", 1)
+    out = work / f"case_{layer}.html"
+    out.write_text(html, encoding="utf-8")
+    return out
+
+
+def evidence(br: Browser, ev: dict, work: Path) -> None:
+    img = ev.get("image")
+    if not img:
+        if not ev.get("url"):
+            die("evidence needs a url (or an image of the real page)")
+        page = br.browser.new_page(viewport={"width": 940, "height": 1400}, device_scale_factor=1.6)
+        try:
+            page.goto(ev["url"], wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_timeout(4000)
+            img = str(work / "evidence_full.png")
+            page.screenshot(path=img)
+        except Exception as e:  # noqa: BLE001
+            die(f"could not capture the evidence page: {e}")
+        finally:
+            page.close()
+    im = cv2.imread(img)
+    if im is None:
+        die(f"evidence image not readable: {img}")
+    if ev.get("crop"):                                   # [x0, y0, x1, y1] in screenshot pixels
+        x0, y0, x1, y1 = ev["crop"]
+        im = im[y0:y1, x0:x1]
+    out = work / "evidence.png"
+    cv2.imwrite(str(out), im)
+    ev["image"] = out.resolve().as_uri()
+    ev["aspect"] = im.shape[1] / im.shape[0]
+
+
+def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.0):
+    page = br.browser.new_page(viewport={"width": W, "height": H})
+    page.goto(html.as_uri())
+    page.wait_for_timeout(1200)
+    for i in range(n):
+        page.evaluate(f"window.render({t0 + i / FPS})")
+        buf = page.screenshot(type="png", omit_background=transparent)
+        yield cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_UNCHANGED)
+    page.close()
+
+
+# ---------------------------------------------------------------- picture
+WARM = np.float32([0.62, 0.84, 1.0])  # BGR tungsten
+
+
+def punch_at(t: float, punches: list[dict]) -> float:
+    z = 1.0
+    for p in punches:
+        a, d, zz = p["at"], p.get("ease", 0.22), p["z"]
+        until = p.get("until", 1e9)
+        k = np.clip((t - a) / d, 0, 1) if p.get("snap") is None else float(t >= a)
+        k = k * k * (3 - 2 * k)
+        out = np.clip((t - until) / 0.3, 0, 1)
+        z = max(z, 1 + (zz - 1) * k * (1 - out))
+    return z
+
+
+def zoom(img: np.ndarray, z: float, px: float, py: float) -> np.ndarray:
+    if z <= 1.0005:
+        return img
+    M = np.float32([[z, 0, px - z * px], [0, z, py - z * py]])
+    return cv2.warpAffine(img, M, (img.shape[1], img.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def finish(o: np.ndarray, i: int, vig: np.ndarray) -> np.ndarray:
+    o = o * vig[..., None]
+    r = np.random.default_rng(1000 + i)
+    g = r.normal(0, 7.0, (H // 2, W // 2)).astype(np.float32)
+    o = o + cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR)[..., None]
+    # toe and shoulder: lifted blacks, soft highlights
+    x = np.clip(o / 255, 0, 1)
+    x = 0.035 + 0.94 * (x - 0.10 * x * (1 - x) * (2 * x - 1))
+    return x * 255
+
+
+# ---------------------------------------------------------------- sound
+def _env(n, a, d):
+    t = np.arange(n) / SR
+    return np.minimum(1, t / max(a, 1e-4)) * np.exp(-t / d)
+
+
+def _noise(n, seed, lo=None, hi=None):
+    x = np.random.default_rng(seed).normal(0, 1, n)
+    if lo or hi:
+        X = np.fft.rfft(x); f = np.fft.rfftfreq(n, 1 / SR)
+        if lo: X[f < lo] = 0
+        if hi: X[f > hi] = 0
+        x = np.fft.irfft(X, n)
+    return x / (np.abs(x).max() + 1e-9)
+
+
+def sfx(kind: str, seed: int) -> np.ndarray:
+    if kind == "tick":
+        n = int(SR * .05); t = np.arange(n) / SR
+        return .5 * np.sin(2 * np.pi * 2300 * t) * _env(n, .0005, .006) + .4 * _noise(n, seed, 2000, 9000) * _env(n, .0002, .003)
+    if kind == "type":
+        n = int(SR * .06); t = np.arange(n) / SR
+        return .6 * _noise(n, seed, 1200, 7000) * _env(n, .0003, .008) + .35 * np.sin(2 * np.pi * 180 * t) * _env(n, .001, .012)
+    if kind == "pencil":
+        n = int(SR * .3)
+        return .35 * _noise(n, seed, 2500, 11000) * np.sin(np.linspace(0, np.pi, n)) ** .6 * (0.7 + 0.3 * np.sin(np.linspace(0, 40, n)))
+    if kind == "paper":
+        n = int(SR * .55)
+        return .55 * _noise(n, seed, 300, 6000) * np.sin(np.linspace(0, np.pi, n)) ** 2.2
+    if kind == "stamp":
+        n = int(SR * .5); t = np.arange(n) / SR
+        return 1.0 * np.sin(2 * np.pi * (95 - 40 * t) * t) * _env(n, .001, .09) + .6 * _noise(n, seed, 80, 2500) * _env(n, .0005, .02)
+    if kind == "boom":
+        n = int(SR * 2.2); t = np.arange(n) / SR
+        return 1.0 * np.sin(2 * np.pi * (52 - 10 * t) * t) * _env(n, .005, .7) + .25 * _noise(n, seed, 30, 400) * _env(n, .01, .5)
+    if kind == "whoosh":
+        n = int(SR * .7)
+        return .5 * _noise(n, seed, 400, 5000) * (np.linspace(0, 1, n) ** 3) * (1 - np.linspace(0, 1, n) ** 8)
+    raise ValueError(kind)
+
+
+def sound_bed(spec: dict, dur: float, out: Path) -> None:
+    n = int(SR * dur) + SR
+    bed = np.zeros(n)
+    t = np.arange(n) / SR
+    # low drone: two detuned low tones breathing, plus dark air
+    bed += 0.06 * (np.sin(2 * np.pi * 55 * t) + 0.6 * np.sin(2 * np.pi * 82.6 * t + 1)) * (0.75 + 0.25 * np.sin(2 * np.pi * .13 * t))
+    bed += 0.035 * _noise(n, 3, 40, 300)
+    bed *= np.minimum(1, t / 1.2) * np.minimum(1, np.maximum(0, (dur - t) / 0.6))
+    ev: list[tuple[float, str, float]] = []
+    if spec.get("big"):
+        ev.append((spec["big"]["at"], "boom", .55))
+    c = spec.get("card")
+    if c:
+        ev.append((c["at"], "paper", .5))
+        a, b = c.get("clock", [c["at"], c["until"]])
+        ev += [(x, "tick", .32) for x in np.arange(a, b, 0.5)]
+        for i, l in enumerate(c["lines"]):
+            ev += [(l["at"] - .25 + k * .07, "type", .35) for k in range(3)]
+            ev.append((l["at"] + .05, "pencil", .45))
+        ev.append((c["until"] - .45, "whoosh", .4))
+    e = spec.get("evidence")
+    if e:
+        ev.append((e["at"] - .25, "whoosh", .5)); ev.append((e["at"] + .45, "paper", .55))
+        if e.get("stamp"):
+            ev.append((e["stamp"]["at"], "stamp", .7))
+    s = spec.get("scrap")
+    if s:
+        ev.append((s["at"], "paper", .45))
+        ev += [(s["cross_at"] + k * .18, "pencil", .45) for k in range(2)]
+    ev += [(x["at"], x["kind"], x.get("gain", .5)) for x in spec.get("sfx", [])]
+    for i, (a, kind, g) in enumerate(ev):
+        x = sfx(kind, 100 + i) * g
+        s0 = int(a * SR)
+        if s0 < 0 or s0 >= n:
+            continue
+        m = min(len(x), n - s0)
+        bed[s0:s0 + m] += x[:m]
+    bed = np.clip(bed[: int(SR * dur)], -1, 1)
+    with wave.open(str(out), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((bed * 32000).astype(np.int16).tobytes())
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("spec"); ap.add_argument("source"); ap.add_argument("out")
+    ap.add_argument("--work", default="work_case"); ap.add_argument("--preview", type=float, default=0)
+    ap.add_argument("--gfx-offset", type=float, default=0, help="local look-dev only: graphics time offset")
+    ap.add_argument("--stills", default="", help="look-dev: comma list of seconds to write as JPEGs instead of a video")
+    a = ap.parse_args()
+    spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+    src = Path(a.source)
+    if not src.exists():
+        die(f"source not found: {src}")
+    plate = REPO / "00_Brand" / "archive" / spec.get("plate", "archive_hall.jpeg")
+    if not plate.exists():
+        die(f"plate missing from the brand kit: {plate.name}")
+    work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    start, end = float(spec["start"]), float(spec["end"])
+    dur = end - start
+    clip = a.preview or dur
+    frames = read_segment(src, start, clip)
+    n = len(frames)
+    print(f"{n} frames", flush=True)
+
+    samples = np.stack([cv2.resize(frames[i], (640, 360), interpolation=cv2.INTER_AREA)
+                        for i in np.linspace(0, n - 1, min(n, 12)).astype(int)])
+    try:
+        keyer = Keyer(samples)
+    except ValueError as e:
+        die(f"green screen: {e}")
+    acc = np.zeros((1080, 1920), np.float32)
+    for i in np.linspace(0, n - 1, min(n, 10)).astype(int):
+        acc = np.maximum(acc, keyer.alpha(frames[i]))
+    ys, xs = np.nonzero(acc > 0.5)
+    if len(xs) < 1000:
+        die("no presenter found in the green-screen matte")
+    cx = int(np.median(xs)); top = int(np.percentile(ys, 0.5))
+    pl = spec.get("presenter", {})
+    head_y = int(pl.get("head_y", 780))
+    # at least big enough that his body runs off the bottom of the frame
+    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (1080 - top))
+    print(f"presenter scale {scale:.3f}", flush=True)
+    cw = int(round(W / scale)); x0 = int(np.clip(cx - cw // 2, 0, 1920 - cw))
+    sh = int(round(1080 * scale)); dy = head_y - int(round(top * scale))
+    if dy + sh < H:
+        die("presenter does not reach the bottom of the frame: raise presenter.scale or head_y")
+    face = (W / 2, head_y + 0.11 * sh)                  # punch-in centre: between the eyes, roughly
+    look = pl.get("look", {})
+    gain = np.float32(look.get("gain", 0.92)); warmth = float(look.get("warmth", 0.05))
+    glow, rim, wrap = float(pl.get("glow", 0.55)), float(pl.get("rim", 0.6)), float(pl.get("wrap", 0.35))
+
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    vig = 1 - 0.55 * np.clip(((xx - W / 2) / (W * .62)) ** 2 + ((yy - H * .47) / (H * .62)) ** 2, 0, 1) ** 1.4
+
+    stills = [float(x) for x in a.stills.split(",") if x]
+    want = {int(round((s - a.gfx_offset) * FPS)) for s in stills}
+    with Browser() as br:
+        if spec.get("evidence"):
+            evidence(br, spec["evidence"], work)
+        back = frames_of(br, page_for(spec, "back", work, dur), n, False, a.gfx_offset)
+        front = frames_of(br, page_for(spec, "front", work, dur), n, True, a.gfx_offset)
+        raw = work / "video.mp4"
+        ff = None if stills else subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
+             "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", str(raw)],
+            stdin=subprocess.PIPE)
+        for i in range(n):
+            b = next(back)[..., :3].astype(np.float32)
+            f = next(front)
+            if stills and i not in want:
+                continue
+            fr = frames[i]
+            al = keyer.alpha(fr)
+            fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
+            fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
+            crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR) * 255
+            ac = cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR)
+            A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
+            y0, y1 = max(0, dy), min(H, dy + sh)
+            A[y0:y1] = ac[y0 - dy:y1 - dy]; C[y0:y1] = crop[y0 - dy:y1 - dy]
+            # set lighting: warm glow on the wall behind him, shadow falling away under it
+            small = cv2.resize(A, (W // 8, H // 8), interpolation=cv2.INTER_AREA)
+            halo = cv2.resize(cv2.GaussianBlur(small, (0, 0), 10), (W, H))
+            halo = np.clip(halo * 1.5, 0, 1)
+            b = b * (1 + glow * 0.9 * halo[..., None] * WARM) + glow * 26 * halo[..., None] * WARM
+            # light wrap: the blurred set bleeds onto his edges; rim: a thin warm edge light
+            edge = cv2.GaussianBlur(1 - A, (0, 0), 3)[..., None] * A[..., None]
+            bb = cv2.GaussianBlur(b, (0, 0), 12)
+            C = C * (1 - wrap * edge) + bb * wrap * edge
+            inner = cv2.GaussianBlur(1 - A, (0, 0), 1.8)[..., None] * A[..., None]
+            C = C + inner * rim * 255 * WARM * (0.25 + C / 255)
+            o = b * (1 - A[..., None]) + C * A[..., None]
+            z = punch_at(i / FPS + a.gfx_offset, spec.get("punches", []))
+            o = zoom(o, z, *face)
+            fa = f[..., 3:4].astype(np.float32) / 255
+            o = o * (1 - fa) + f[..., :3].astype(np.float32) * fa
+            o = np.clip(finish(o, i, vig), 0, 255).astype(np.uint8)
+            if stills:
+                cv2.imwrite(str(work / f"still_{(i / FPS + a.gfx_offset):05.2f}.jpg"), o)
+            else:
+                ff.stdin.write(o.tobytes())
+            if i % 60 == 0:
+                print(f"frame {i}/{n}", flush=True)
+        if ff:
+            ff.stdin.close()
+            if ff.wait():
+                die("encoding failed")
+    if stills:
+        print("stills written"); return
+
+    bed = work / "bed.wav"
+    sound_bed(spec, n / FPS, bed)
+    voice_gain = float(spec.get("mix", {}).get("bed_db", -4))
+    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
+                        "-i", str(src), "-i", str(bed),
+                        "-filter_complex",
+                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,asplit[v][vs];"
+                        f"[2:a]volume={voice_gain}dB[b];"
+                        "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
+                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - 0.3:.3f}:d=0.3[a]",
+                        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                        "-ac", "2", "-shortest", a.out], capture_output=True)
+    if p.returncode:
+        die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")
+    print("done")
+
+
+if __name__ == "__main__":
+    main()
