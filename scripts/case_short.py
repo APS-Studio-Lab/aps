@@ -136,12 +136,17 @@ def objects(work: Path) -> dict:
             o = cutout(f, rot, largest=True)
             p = work / f"obj_{key}.png"
             cv2.imwrite(str(p), o)
-            found[key] = {"src": p.resolve().as_uri(), "aspect": o.shape[1] / o.shape[0]}
+            body = cv2.morphologyEx((o[..., 3] > 128).astype(np.uint8), cv2.MORPH_OPEN, np.ones((31, 31), np.uint8))
+            bx, by, bw, bh = cv2.boundingRect(body)
+            H0, W0 = o.shape[:2]
+            found[key] = {"src": p.resolve().as_uri(), "aspect": W0 / H0,
+                          "paper": [bx / W0, by / H0, (bx + bw) / W0, (by + bh) / H0]}
     return found
 
 
 # ---------------------------------------------------------------- picture
 WARM = np.float32([0.62, 0.84, 1.0])  # BGR tungsten
+TINT = np.float32([0.78, 0.92, 1.0])  # BGR: pull the daylight-white key toward the set's bulb
 
 
 def punch_at(t: float, punches: list[dict]) -> float:
@@ -304,11 +309,20 @@ def main():
     sh = int(round(1080 * scale)); dy = head_y - int(round(top * scale))
     if dy + sh < H:
         die("presenter does not reach the bottom of the frame: raise presenter.scale or head_y")
-    face = (W / 2, head_y + 0.11 * sh)                  # punch-in centre: between the eyes, roughly
+    face = (W / 2, head_y + 0.13 * sh)                  # punch-in centre: the eye line
+    zmax = max([p["z"] for p in spec.get("punches", [])] + [1.0])
+    safe_y = face[1] - (face[1] - head_y) * zmax - 24     # paper never crosses the top of the head, even punched in
+    spec["layout"] = {"eye_y": face[1], "safe_y": safe_y}
     look = pl.get("look", {})
     gain = np.float32(look.get("gain", 0.92)); warmth = float(look.get("warmth", 0.05))
     glow, rim, wrap = float(pl.get("glow", 0.55)), float(pl.get("rim", 0.6)), float(pl.get("wrap", 0.35))
 
+    # the bulb hangs above and a little in front: light falls off down the body and toward the sides
+    gy, gx = np.mgrid[0:sh, 0:W].astype(np.float32)
+    top_px = top * scale
+    dist = np.sqrt(((gx - W / 2) / (W * 0.55)) ** 2 + (np.maximum(gy - top_px, 0) / (sh * 0.62)) ** 2)
+    rl = float(look.get("falloff", 0.55))
+    shade = (1 - rl * np.clip(dist, 0, 1.4) ** 1.6 / 1.4 ** 1.6).astype(np.float32)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vig = 1 - 0.55 * np.clip(((xx - W / 2) / (W * .62)) ** 2 + ((yy - H * .47) / (H * .62)) ** 2, 0, 1) ** 1.4
 
@@ -334,7 +348,11 @@ def main():
             al = keyer.alpha(fr)
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
+            fg = fg * TINT                                    # tungsten: the set's colour on him too
+            lum = fg.mean(axis=2, keepdims=True)
+            fg = lum + (fg - lum) * float(look.get("sat", 0.85))
             crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR) * 255
+            crop = crop * shade[:sh, :, None]
             ac = cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR)
             A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
             y0, y1 = max(0, dy), min(H, dy + sh)

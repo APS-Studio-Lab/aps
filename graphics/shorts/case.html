@@ -18,7 +18,7 @@ body.back{background:#0d0906}
 #file{position:absolute;top:calc(var(--u)*44);left:calc(var(--u)*40);font:calc(var(--u)*19)/1.3 Typewriter;
   color:rgba(240,225,195,.82);letter-spacing:calc(var(--u)*2);direction:ltr}
 #file span{font:700 calc(var(--u)*24)/1 Amiri;letter-spacing:0;color:#f0e1c3;margin-left:calc(var(--u)*6)}
-#tag{position:absolute;top:calc(var(--u)*-10);right:calc(var(--u)*58);width:calc(var(--u)*150);transform-origin:50% 0}
+#tag{position:absolute;top:calc(var(--u)*-10);right:calc(var(--u)*50);width:calc(var(--u)*170);transform-origin:50% 0}
 #tag .string{position:absolute;left:50%;top:0;width:calc(var(--u)*2);height:calc(var(--u)*60);background:#c9b48a;opacity:.85}
 #tag .body{position:absolute;top:calc(var(--u)*52);left:0;width:100%;height:calc(var(--u)*92);
   background:url(../../00_Brand/archive/newsprint_blank.jpeg) center/cover;filter:sepia(.75) saturate(1.4) brightness(.92);
@@ -28,6 +28,7 @@ body.back{background:#0d0906}
 #tag .txt{position:absolute;top:calc(var(--u)*30);left:0;right:0;text-align:center;direction:rtl;font:700 calc(var(--u)*30)/1 Amiri}
 #tag .txt small{display:block;font:calc(var(--u)*15)/1.2 Typewriter;direction:ltr;letter-spacing:calc(var(--u)*2);margin-top:calc(var(--u)*6)}
 .line{font:700 calc(var(--u)*34)/1.25 Amiri;display:flex;align-items:center;gap:calc(var(--u)*14);padding:calc(var(--u)*6) 0}
+.hand{font-family:Ruqaa;color:#22304f;mix-blend-mode:multiply;opacity:.92;white-space:nowrap}
 .line .no{font:calc(var(--u)*26)/1 Courier;opacity:.75;width:calc(var(--u)*36);direction:ltr}
 .title{font:900 calc(var(--u)*40)/1.1 Cairo;margin-bottom:calc(var(--u)*10)}
 .print{position:absolute;inset:4% 4% 11% 4%;background-size:100% auto;background-position:top center;background-repeat:no-repeat;
@@ -50,6 +51,16 @@ const Ux = (n) => n * innerWidth / 780;            // portrait unit in px
 
 if (BACK) {
   Scene.build(D.plate || "archive_hall.jpeg", { push: D.push ?? 0.05, panY: -0.01, posX: D.plateX ?? 0.5 });
+  const L = D.layout || {};
+  if (L.eye_y) {
+    // put the plate's vanishing point on his eye line, so the corridor recedes from his eyes, not above them
+    const img = new Image(); img.src = Scene.plate.style.backgroundImage.slice(5, -2);
+    const ar = D.plate_aspect || 0.5625, vy = D.plate_vp ?? 0.48;
+    const w0 = innerWidth, h0 = w0 / ar;
+    const S = Math.max(D.plate_scale || 1, (L.eye_y) / (vy * h0) + 0.001, (innerHeight - L.eye_y) / ((1 - vy) * h0) + 0.001);
+    Scene.plate.style.cssText += `inset:auto;left:${(w0 - w0 * S) / 2}px;top:${L.eye_y - vy * h0 * S}px;width:${w0 * S}px;height:${h0 * S}px;background-size:100% 100%`;
+    Scene.cam.style.transformOrigin = `50% ${L.eye_y}px`;
+  }
   Scene.plate.style.filter = `blur(${Ux(D.plate_blur ?? 4)}px) brightness(${D.plate_bright ?? 0.82}) saturate(.9)`;
   // the scene's own dust, grain and vignette go over the presenter, so they live in the front pass / the finish
   document.querySelectorAll(".dust,.vignette,canvas.grain").forEach((e) => (e.style.display = "none"));
@@ -75,8 +86,12 @@ if (BACK) {
 const O = D.objects || {};
   const photo = (sh, o) => { sh.style.background = `url(${o.src}) center/100% 100% no-repeat`; sh.style.clipPath = "none"; sh.style.filter = "none"; };
   const tag = el("div", "", stage, O.tag
-    ? `<div class="string" style="height:${Ux(70)}px"></div><img src="${O.tag.src}" style="position:absolute;top:${Ux(40)}px;left:0;width:100%;filter:drop-shadow(0 ${Ux(6)}px ${Ux(10)}px rgba(0,0,0,.6))">
-       <div class="txt ink" style="top:${Ux(40) + Ux(150) / O.tag.aspect * .42}px">${D.tag || ""}<small>${D.tag_small || ""}</small></div>`
+    ? (() => { const [px0, py0, px1, py1] = O.tag.paper, tw = Ux(170), th = tw / O.tag.aspect;
+        return `<div class="string" style="height:${Ux(58) + th * py0 * .5}px;left:${tw * (px0 + px1) / 2}px"></div>
+        <img src="${O.tag.src}" style="position:absolute;top:${Ux(40)}px;left:0;width:${tw}px;filter:drop-shadow(0 ${Ux(6)}px ${Ux(10)}px rgba(0,0,0,.6))">
+        <div class="hand" style="position:absolute;direction:rtl;text-align:center;left:${tw * px0}px;width:${tw * (px1 - px0)}px;
+          top:${Ux(40) + th * (py0 + (py1 - py0) * .36)}px;font-size:${Ux(30)}px;line-height:1.15;transform:rotate(-3deg)">${D.tag || ""}
+          <div style="font-size:${Ux(26)}px">${D.tag_small || ""}</div></div>`; })()
     : `<div class="string"></div><div class="body"><div class="hole"></div>
     <div class="txt ink">${D.tag || ""}<small>${D.tag_small || ""}</small></div></div>`); tag.id = "tag";
   // index card: the steps
@@ -85,11 +100,12 @@ const O = D.objects || {};
     const C = D.card;
     if (O.card) {
       // the real index card: title above the red line, one step on each ruled line, ticks in the left margin
-      const W = Ux(620), H = W / O.card.aspect, top = (k) => H * (0.206 + 0.0805 * k);
-      card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(6), y: Ux(140), rot: 1.4, seed: 7, rough: 0 });
+      const W = Ux(530), H = W / O.card.aspect, top = (k) => H * (0.206 + 0.0805 * k);
+      const safe = (D.layout || {}).safe_y || innerHeight;
+      card = makeSheet(stage, { w: W, h: H, x: Ux(34), y: Math.min(Ux(150), safe - H - Ux(20)), rot: 1.4, seed: 7, rough: 0 });
       photo(card.sheet, O.card);
-      card.sheet.innerHTML = `<div class="rtl ink title" style="position:absolute;right:${Ux(40)}px;top:${H * 0.125 - Ux(46)}px;font-size:${Ux(42)}px">${C.title}</div>
-        ${C.lines.map((l, i) => `<div class="rtl ink line" style="position:absolute;right:${Ux(44)}px;left:${Ux(120)}px;top:${top(2 * i + 1) - Ux(50)}px;font-size:${Ux(40)}px"><span class="no">0${i + 1}</span><span>${l.text}</span></div>`).join("")}
+      card.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;right:${Ux(40)}px;top:${H * 0.125 - Ux(50)}px;font-size:${Ux(42)}px;transform:rotate(-1deg)">${C.title}</div>
+        ${C.lines.map((l, i) => `<div class="rtl hand line" style="position:absolute;right:${Ux(44 + (i % 2) * 8)}px;left:${Ux(120)}px;top:${top(2 * i + 1) - Ux(46)}px;font-size:${Ux(38)}px;transform:rotate(${[-1.2, .8, -.4, 1.1, -.9][i % 5]}deg)"><span>${"١٢٣٤٥٦٧٨٩"[i]} - ${l.text}</span></div>`).join("")}
         <svg class="draw" viewBox="0 0 ${W} ${H}">${C.lines.map((l, i) => {
           const y = top(2 * i + 1) - Ux(22), x = Ux(50);
           return `<path class="pencil" stroke-width="${Ux(5)}" d="M${x} ${y} l${Ux(12)} ${Ux(13)} l${Ux(28)} ${-Ux(32)}"/>`;
@@ -114,6 +130,7 @@ const O = D.objects || {};
     const E = D.evidence, ar = E.aspect || 0.8;
     let W = Ux(600), H = W / ar * 0.92 + Ux(40);
     if (H > Ux(D.evidence.max_h || 500)) { H = Ux(D.evidence.max_h || 500); }
+    H = Math.min(H, ((D.layout || {}).safe_y || innerHeight) - Ux(120) - Ux(24));
     ev = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31, rough: .35 });
     ev.sheet.innerHTML = `<div class="print" style="background-image:url('${E.image}')"></div>
       <div class="srcline ink ltr">${E.source}</div>`;
@@ -127,13 +144,15 @@ const O = D.objects || {};
   let scrap = null, cross = [];
   if (D.scrap) {
     const W = Ux(360), H = O.scrap ? W / O.scrap.aspect : Ux(120);
-    scrap = makeSheet(stage, { w: W, h: H, x: Ux(D.scrap.x ?? 40), y: Ux(D.scrap.y ?? 545), rot: 4, seed: 12, rough: .8 });
+    const sy = Math.min(Ux(D.scrap.y ?? 545), ((D.layout || {}).safe_y || innerHeight) - H - Ux(10));
+    scrap = makeSheet(stage, { w: W, h: H, x: Ux(D.scrap.x ?? 40), y: sy, rot: 4, seed: 12, rough: .8 });
     if (O.scrap) photo(scrap.sheet, O.scrap);
-    scrap.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:0;display:grid;place-items:center;font:700 ${Ux(38)}px Amiri">${D.scrap.text}</div>
+    scrap.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;inset:0;display:grid;place-items:center;font-size:${Ux(44)}px;transform:rotate(-2deg)">${D.scrap.text}</div>
       <svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
       <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>`;
     cross = [...scrap.sheet.querySelectorAll("path")];
   }
+  stage.appendChild(tag);                          // the tag hangs in front of the papers
   const sub = el("div", "", stage); sub.id = "sub";
   const flash = el("div", "", document.body); flash.id = "flash";
   const dust = [], r = rng(5);
@@ -156,7 +175,9 @@ const O = D.objects || {};
       card.holder.style.opacity = t < C.at ? 0 : 1 - out;
       card.holder.style.transform += ` translateY(${-eInOut(out) * Ux(500)}px)`;
       C.lines.forEach((l, i) => {
-        card.lines[i].style.opacity = 0.18 + 0.82 * seg(t, l.at - .25, l.at + .05);
+        const w = seg(t, l.at - .35, l.at + .2);          // the pen writes the line, right to left
+        card.lines[i].style.opacity = O.card ? (t < l.at - .35 ? 0 : 1) : 0.18 + 0.82 * seg(t, l.at - .25, l.at + .05);
+        if (O.card) card.lines[i].style.clipPath = `inset(0 0 0 ${(1 - w) * 100}%)`;
         drawPath(ticks[i], t, l.at + .05, .28);
       });
     }
