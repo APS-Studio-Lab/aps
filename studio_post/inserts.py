@@ -191,9 +191,17 @@ def capture_page(browser, data: dict, work: Path, tag: str) -> None:
 def _clip(im, box, data: dict, work: Path, tag: str, k: float = 1.0) -> None:
     """Cut the clipping around the evidence line (box in image px) and set image, aspect and hl."""
     import cv2
-    ar = float(data.get("page_aspect", 0.78))              # width / height of the clipping
+    ar = float(data.get("page_aspect", 1.1 if box else 0.78))   # width / height of the clipping
     cx = data.get("crop_x")
-    x0, x1 = (int(cx[0] * k), int(cx[1] * k)) if cx else (0, im.shape[1])
+    if cx:
+        x0, x1 = int(cx[0] * k), int(cx[1] * k)
+    elif box:   # a column around the marked line: big enough to read, no sidebars or ads
+        cw0 = min(im.shape[1], int(float(data.get("clip_w", 720)) * k), max(int(box[2] * 1.25), 1))
+        cw0 = max(cw0, min(im.shape[1], int(float(data.get("clip_w", 720)) * k)))
+        mid = box[0] + box[2] / 2
+        x0 = int(max(0, min(im.shape[1] - cw0, mid - cw0 / 2))); x1 = x0 + cw0
+    else:
+        x0, x1 = 0, im.shape[1]
     cw = x1 - x0; ch = min(int(cw / ar), im.shape[0])
     if box:
         cy = box[1] + box[3] / 2
