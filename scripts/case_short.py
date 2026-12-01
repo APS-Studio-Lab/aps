@@ -100,6 +100,46 @@ def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.
     page.close()
 
 
+# ---------------------------------------------------------------- paper objects
+OBJECTS = {"tag": ("tag_manila.jpeg", cv2.ROTATE_90_CLOCKWISE), "card": ("index_card.jpeg", None),
+           "scrap": ("scraps.png.jpeg", None), "folder": ("folder_manila.jpeg", None)}
+
+
+def cutout(src: Path, rot, largest: bool) -> np.ndarray:
+    """An object photographed on pure black -> BGRA, cropped to the object."""
+    im = cv2.imread(str(src))
+    if im is None:
+        die(f"brand object not readable: {src.name}")
+    if rot is not None:
+        im = cv2.rotate(im, rot)
+    lum = im.max(axis=2).astype(np.float32)
+    a = np.clip((lum - 16) / 26, 0, 1)
+    m = (a > 0.5).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m)
+    if n < 2:
+        die(f"no object found on black in {src.name}")
+    k = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    if largest:
+        keep = cv2.dilate((lab == k).astype(np.uint8), np.ones((9, 9), np.uint8))
+        a = a * keep
+    x, y, w, h = st[k, :4] if largest else cv2.boundingRect(m)
+    a = cv2.GaussianBlur(a, (0, 0), 0.8)
+    out = np.dstack([im, (a * 255).astype(np.uint8)])[y:y + h, x:x + w]
+    return out
+
+
+def objects(work: Path) -> dict:
+    found = {}
+    for key, (name, rot) in OBJECTS.items():
+        f = REPO / "00_Brand" / "archive" / name
+        if f.exists():
+            o = cutout(f, rot, largest=True)
+            p = work / f"obj_{key}.png"
+            cv2.imwrite(str(p), o)
+            found[key] = {"src": p.resolve().as_uri(), "aspect": o.shape[1] / o.shape[0]}
+    return found
+
+
 # ---------------------------------------------------------------- picture
 WARM = np.float32([0.62, 0.84, 1.0])  # BGR tungsten
 
@@ -277,6 +317,7 @@ def main():
     with Browser() as br:
         if spec.get("evidence"):
             evidence(br, spec["evidence"], work)
+        spec["objects"] = objects(work)
         back = frames_of(br, page_for(spec, "back", work, dur), n, False, a.gfx_offset)
         front = frames_of(br, page_for(spec, "front", work, dur), n, True, a.gfx_offset)
         raw = work / "video.mp4"

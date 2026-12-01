@@ -72,12 +72,30 @@ if (BACK) {
   const stage = el("div", "", document.body); stage.style.cssText = "position:absolute;inset:0";
   // case file line and the hanging tag
   const file = el("div", "", stage, `CASE FILE <span>${D.file || ""}</span>`); file.id = "file";
-  const tag = el("div", "", stage, `<div class="string"></div><div class="body"><div class="hole"></div>
+const O = D.objects || {};
+  const photo = (sh, o) => { sh.style.background = `url(${o.src}) center/100% 100% no-repeat`; sh.style.clipPath = "none"; sh.style.filter = "none"; };
+  const tag = el("div", "", stage, O.tag
+    ? `<div class="string" style="height:${Ux(70)}px"></div><img src="${O.tag.src}" style="position:absolute;top:${Ux(40)}px;left:0;width:100%;filter:drop-shadow(0 ${Ux(6)}px ${Ux(10)}px rgba(0,0,0,.6))">
+       <div class="txt ink" style="top:${Ux(40) + Ux(150) / O.tag.aspect * .42}px">${D.tag || ""}<small>${D.tag_small || ""}</small></div>`
+    : `<div class="string"></div><div class="body"><div class="hole"></div>
     <div class="txt ink">${D.tag || ""}<small>${D.tag_small || ""}</small></div></div>`); tag.id = "tag";
   // index card: the steps
   let card = null, ticks = [];
   if (D.card) {
-    const C = D.card, W = Ux(560), H = Ux(130 + 62 * C.lines.length);
+    const C = D.card;
+    if (O.card) {
+      // the real index card: title above the red line, one step on each ruled line, ticks in the left margin
+      const W = Ux(620), H = W / O.card.aspect, top = (k) => H * (0.206 + 0.0805 * k);
+      card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(6), y: Ux(140), rot: 1.4, seed: 7, rough: 0 });
+      photo(card.sheet, O.card);
+      card.sheet.innerHTML = `<div class="rtl ink title" style="position:absolute;right:${Ux(40)}px;top:${H * 0.125 - Ux(46)}px;font-size:${Ux(42)}px">${C.title}</div>
+        ${C.lines.map((l, i) => `<div class="rtl ink line" style="position:absolute;right:${Ux(44)}px;left:${Ux(120)}px;top:${top(2 * i + 1) - Ux(50)}px;font-size:${Ux(40)}px"><span class="no">0${i + 1}</span><span>${l.text}</span></div>`).join("")}
+        <svg class="draw" viewBox="0 0 ${W} ${H}">${C.lines.map((l, i) => {
+          const y = top(2 * i + 1) - Ux(22), x = Ux(50);
+          return `<path class="pencil" stroke-width="${Ux(5)}" d="M${x} ${y} l${Ux(12)} ${Ux(13)} l${Ux(28)} ${-Ux(32)}"/>`;
+        }).join("")}</svg>`;
+    } else {
+    const W = Ux(560), H = Ux(130 + 62 * C.lines.length);
     card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(10), y: Ux(150), rot: 1.6, seed: 7, rough: .3 });
     card.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:${Ux(26)}px ${Ux(34)}px">
       <div class="title">${C.title}</div><div class="rule thin" style="margin-bottom:${Ux(10)}px"></div>
@@ -86,6 +104,7 @@ if (BACK) {
         const y = Ux(26) + Ux(60) + Ux(12) + i * Ux(54.5) + Ux(27), x = W - Ux(34) - Ux(300);
         return `<path class="pencil" stroke-width="${Ux(5)}" d="M${x} ${y} l${Ux(13)} ${Ux(14)} l${Ux(30)} ${-Ux(34)}"/>`;
       }).join("")}</svg>`;
+    }
     ticks = [...card.sheet.querySelectorAll("path")];
     card.lines = [...card.sheet.querySelectorAll(".line")];
   }
@@ -107,8 +126,9 @@ if (BACK) {
   // a scrap with a pencil cross
   let scrap = null, cross = [];
   if (D.scrap) {
-    const W = Ux(330), H = Ux(120);
+    const W = Ux(360), H = O.scrap ? W / O.scrap.aspect : Ux(120);
     scrap = makeSheet(stage, { w: W, h: H, x: Ux(D.scrap.x ?? 40), y: Ux(D.scrap.y ?? 545), rot: 4, seed: 12, rough: .8 });
+    if (O.scrap) photo(scrap.sheet, O.scrap);
     scrap.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:0;display:grid;place-items:center;font:700 ${Ux(38)}px Amiri">${D.scrap.text}</div>
       <svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
       <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>`;
