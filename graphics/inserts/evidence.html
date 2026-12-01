@@ -13,6 +13,28 @@
 <script>/*DATA*/</script>
 <script src="inserts.js"></script>
 <script>
+if (D.baked) {   // style: book: the real page's ink already printed into the open volume; the line is marked on it
+  document.body.insertAdjacentHTML("beforeend", `<div id="bk" style="position:absolute;inset:0;overflow:hidden">
+    <img id="bi" src="${D.baked}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+    <svg id="bs" viewBox="0 0 ${D.plate_wh[0]} ${D.plate_wh[1]}" preserveAspectRatio="xMidYMid slice"
+         style="position:absolute;inset:0;width:100%;height:100%;mix-blend-mode:multiply">
+      <defs><clipPath id="wipe"><rect id="wr" x="0" y="0" width="0" height="${D.plate_wh[1]}"/></clipPath>
+      <filter id="hlr"><feTurbulence baseFrequency=".04" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="9"/></filter></defs>
+      ${D.hl_poly ? `<polygon points="${D.hl_poly.map(p => p.join(",")).join(" ")}" fill="#f0c93a" opacity=".62" clip-path="url(#wipe)" filter="url(#hlr)"/>` : ""}
+    </svg>
+    <div class="srcline ink ltr" style="position:absolute;left:4%;bottom:3%;color:#e9dcc0;opacity:.85">${D.source}</div></div>`);
+  const xs = (D.hl_poly || [[0, 0]]).map(p => p[0]), xa = Math.min(...xs), xb = Math.max(...xs);
+  const rtl = !!D.hl_rtl;
+  window.render = (t) => {
+    const z0 = D.book_zoom || 1.9, z = z0 + 0.12 * Math.min(1, t / (D.seconds || 6));   // close on the page, slow push
+    const o = D.hl_poly ? D.hl_poly.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]) : [D.plate_wh[0] * .6, D.plate_wh[1] * .5];
+    const tf = `scale(${z})`, org = `${100 * o[0] / D.plate_wh[0]}% ${100 * o[1] / D.plate_wh[1]}%`;
+    for (const id of ["bi", "bs"]) { const e = document.getElementById(id); e.style.transform = tf; e.style.transformOrigin = org; }
+    document.getElementById("bk").style.opacity = Math.min(1, t / .35);
+    const k = Math.max(0, Math.min(1, (t - 1.1) / .6)), r = document.getElementById("wr");
+    r.setAttribute("x", rtl ? xb - (xb - xa) * k - 20 : xa - 20); r.setAttribute("width", (xb - xa) * k + 40);
+  };
+} else {
 Scene.build("layout_table.jpeg", { push: 0.06, panY: -0.008 });
 // the clipping keeps the page's aspect ratio (D.aspect = width/height of the image)
 const ar = D.aspect || 0.8;
@@ -38,5 +60,6 @@ bindRender((t) => {
   if (hl) stroke(hl, t, 1.25, .55, !!D.hl_rtl);
   if (st.isConnected) thump(st, t, 2.0, -7);
 });
+}
 </script>
 </body></html>

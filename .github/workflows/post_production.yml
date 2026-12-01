@@ -35,6 +35,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           scripts/tools.sh
+          command -v pdftoppm >/dev/null || scripts/apt.sh poppler-utils   # evidence from PDF papers
           ffmpeg -hide_banner -filters | grep -q zscale || (echo "ffmpeg lacks zscale (needed for HDR)"; exit 1)
 
       - uses: actions/setup-python@v5

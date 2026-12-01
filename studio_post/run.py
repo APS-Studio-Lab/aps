@@ -212,6 +212,44 @@ def _gfx(task):
     return str(h), (str(v) if v else None)
 
 
+def _preflight(cfg: dict, base: Path, work: Path) -> None:
+    """Every namecard carries a licensed photo of the person; every evidence insert has a real source.
+    Photos are fetched now and written back into the card, so a missing one stops the job before rendering."""
+    from . import overlays as ov
+    missing = []
+    for i, c in enumerate(cfg.get("overlays", []) or []):
+        if c.get("overlay") != "namecard":
+            continue
+        who = c.get("name_en") or f"namecard {i}"
+        try:
+            if c.get("commons"):
+                f, credit = ov.commons_photo(c.pop("commons"), work)
+            elif c.get("wikipedia"):
+                f, credit = ov.wikipedia_photo(c.pop("wikipedia"), work)
+            elif c.get("photo"):
+                f = _path(c["photo"], base)
+                credit = c.get("photo_credit")
+                if not f.exists() or not credit:
+                    raise StageError("photo file missing, or no photo_credit (source and licence)")
+            else:
+                raise StageError("no photo: add wikipedia, commons, or photo + photo_credit")
+            c["photo"], c["photo_credit"] = str(f.resolve()), credit
+        except StageError as e:
+            missing.append(f"{who}: {e}")
+    for i, c in enumerate(cfg.get("inserts", []) or []):
+        if c.get("insert") == "evidence" and not (c.get("image") or c.get("url") or c.get("pdf")):
+            missing.append(f"evidence {i}: needs url, pdf or image of the real page")
+        if c.get("insert") == "evidence" and c.get("image") and not _path(c["image"], base).exists():
+            missing.append(f"evidence {i}: file not found: {c['image']}")
+        if c.get("insert") == "evidence" and c.get("pdf") and not str(c["pdf"]).startswith("http"):
+            if not _path(c["pdf"], base).exists():
+                missing.append(f"evidence {i}: file not found: {c['pdf']}")
+            else:
+                c["pdf"] = str(_path(c["pdf"], base).resolve())
+    if missing:
+        raise StageError("before rendering: " + "; ".join(missing))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("job")
@@ -241,6 +279,8 @@ def main(argv=None):
     for key in ("image_h", "image_v"):
         if bgc0.get(key):
             _find_image(_path(bgc0[key], base))  # fail in seconds, not after the mezzanine
+
+    _preflight(cfg, base, work)   # namecard photos and evidence sources: stop in seconds, not after an hour
 
     print("[1/7] mezzanine (tone-map, 30 fps)", flush=True)
     mezz = ingest.make_mezzanine(video, work / "mezz.mp4", report)

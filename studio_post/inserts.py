@@ -181,11 +181,18 @@ def capture_page(browser, data: dict, work: Path, tag: str) -> None:
     if im is None:
         raise StageError("evidence: page capture is not readable")
     k = im.shape[1] / vw                                   # css px -> image px
+    _clip(im, [v * k for v in box] if box else None, data, work, tag, k)
+
+
+def _clip(im, box, data: dict, work: Path, tag: str, k: float = 1.0) -> None:
+    """Cut the clipping around the evidence line (box in image px) and set image, aspect and hl."""
+    import cv2
     ar = float(data.get("page_aspect", 0.78))              # width / height of the clipping
-    x0 = int(data.get("crop_x", [0, vw])[0] * k); x1 = int(data.get("crop_x", [0, vw])[1] * k)
-    cw = x1 - x0; ch = int(cw / ar)
+    cx = data.get("crop_x")
+    x0, x1 = (int(cx[0] * k), int(cx[1] * k)) if cx else (0, im.shape[1])
+    cw = x1 - x0; ch = min(int(cw / ar), im.shape[0])
     if box:
-        cy = (box[1] + box[3] / 2) * k
+        cy = box[1] + box[3] / 2
         y0 = int(max(0, min(im.shape[0] - ch, cy - ch * float(data.get("hl_at", 0.4)))))
     else:
         y0 = int(data.get("crop_y", 0) * k)
@@ -193,17 +200,123 @@ def capture_page(browser, data: dict, work: Path, tag: str) -> None:
     out = work / f"evidence_{tag}.png"
     cv2.imwrite(str(out), crop)
     data["image"] = out.resolve().as_uri()
+    data["_crop"] = str(out)
     data["aspect"] = (crop.shape[1] / crop.shape[0]) * 0.82 / 0.90   # print area is 90% x 82% of the sheet
     if box:
         pad = 6 * k
-        data["hl"] = [max(0, (box[0] * k - pad - x0) / crop.shape[1]), max(0, (box[1] * k - pad - y0) / crop.shape[0]),
-                      min(1, (box[2] * k + 2 * pad) / crop.shape[1]), min(1, (box[3] * k + 2 * pad) / crop.shape[0])]
+        data["hl"] = [max(0, (box[0] - pad - x0) / crop.shape[1]), max(0, (box[1] - pad - y0) / crop.shape[0]),
+                      min(1, (box[2] + 2 * pad) / crop.shape[1]), min(1, (box[3] + 2 * pad) / crop.shape[0])]
+
+
+def _norm_words(t: str) -> list[str]:
+    import re
+    return [w for w in re.sub(r"[^\w$%.]+", " ", t.lower().replace("\u2019", "'")).split() if w.strip(".")]
+
+
+def capture_pdf(data: dict, work: Path, tag: str) -> None:
+    """Evidence from a paper or report: render the real PDF page and find the quoted words on it (poppler)."""
+    import re
+    import shutil
+    import subprocess
+    import urllib.request
+    import cv2
+    src = str(data["pdf"])
+    pdf = work / f"evidence_{tag}.pdf"
+    if src.startswith("http"):
+        try:
+            req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64)"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                pdf.write_bytes(r.read())
+        except Exception as e:  # noqa: BLE001
+            raise StageError(f"evidence: could not download the PDF ({type(e).__name__})") from e
+    else:
+        shutil.copyfile(src, pdf)
+    if pdf.read_bytes()[:4] != b"%PDF":
+        raise StageError("evidence: the pdf source is not a PDF (a paywall or login page?)")
+    page, dpi = int(data.get("page", 1)), int(data.get("dpi", 170))
+    if not shutil.which("pdftoppm"):
+        raise StageError("evidence: poppler (pdftoppm, pdftotext) is not installed")
+    base = work / f"evidence_{tag}_page"
+    subprocess.run(["pdftoppm", "-f", str(page), "-l", str(page), "-r", str(dpi), "-png", "-singlefile", str(pdf), str(base)],
+                   check=True, capture_output=True)
+    im = cv2.imread(str(base) + ".png")
+    if im is None:
+        raise StageError(f"evidence: page {page} of the PDF did not render")
+    box = None
+    if data.get("hl_text"):
+        bb = work / f"evidence_{tag}_bbox.html"
+        subprocess.run(["pdftotext", "-f", str(page), "-l", str(page), "-bbox", str(pdf), str(bb)], check=True, capture_output=True)
+        words = [(float(a), float(b), float(c), float(d), w) for a, b, c, d, w in
+                 re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>',
+                            bb.read_text(encoding="utf-8", errors="ignore"))]
+        toks = [(_norm_words(w[4]) or [""])[0] for w in words]
+        want = _norm_words(data["hl_text"])
+        hit = next((i for i in range(len(toks) - len(want) + 1) if toks[i:i + len(want)] == want), None)
+        if hit is None:
+            raise StageError(f"evidence: the line to highlight is not on page {page} of the PDF")
+        ws = words[hit:hit + len(want)]
+        sc = dpi / 72
+        x0, y0 = min(w[0] for w in ws) * sc, min(w[1] for w in ws) * sc
+        x1, y1 = max(w[2] for w in ws) * sc, max(w[3] for w in ws) * sc
+        box = (x0, y0, x1 - x0, y1 - y0)
+    if data.get("style") == "book":
+        data.setdefault("page_aspect", im.shape[1] / im.shape[0])   # a book shows its whole page
+    else:   # a paper: the text block around the line, big enough to read
+        import numpy as np
+        g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+        cols = np.where((g < 160).sum(0) > 2)[0]
+        if len(cols) and "crop_x" not in data:
+            m = int(0.03 * im.shape[1])
+            data["crop_x"] = [max(0, int(cols[0]) - m), min(im.shape[1], int(cols[-1]) + m)]
+        data.setdefault("page_aspect", 1.25)
+    _clip(im, box, data, work, tag)
+
+
+def book_page(data: dict, work: Path, tag: str) -> None:
+    """style: book: the real page's ink printed into the open volume (bound_volume plate), the line marked on it."""
+    import cv2
+    import numpy as np
+    from . import printplate
+    region = tuple(data.get("book_region", (0.10, 0.92, 0.07, 0.93)))
+    P = printplate.surface("rows", BOOK_TOP, BOOK_BOT, region)
+    pw = np.linalg.norm(P(1, .5) - P(0, .5)); ph = np.linalg.norm(P(.5, 1) - P(.5, 0))
+    im = cv2.imread(data.pop("_crop"), cv2.IMREAD_GRAYSCALE).astype(np.float32)
+    # re-cut to the page's own shape so the print is not stretched
+    ar = pw / ph
+    h, w = im.shape
+    if w / h > ar:
+        nw = int(h * ar); x = (w - nw) // 2; im = im[:, x:x + nw]
+        if data.get("hl"):
+            data["hl"] = [(data["hl"][0] * w - x) / nw, data["hl"][1], data["hl"][2] * w / nw, data["hl"][3]]
+    else:
+        nh = int(w / ar); y = int(max(0, min(h - nh, (data["hl"][1] * h if data.get("hl") else 0) - nh * .4)))
+        im = im[y:y + nh]
+        if data.get("hl"):
+            data["hl"] = [data["hl"][0], (data["hl"][1] * h - y) / nh, data["hl"][2], data["hl"][3] * h / nh]
+    paper, ink = np.percentile(im, 90), np.percentile(im, 3)
+    a = np.clip((paper - im) / max(paper - ink, 1), 0, 1) ** 0.8
+    rgba = np.zeros(im.shape + (4,), np.uint8); rgba[..., 3] = (a * 255).astype(np.uint8)
+    scale = 2
+    out = printplate.bake(PLATES / "bound_volume.jpeg", rgba, P, work / f"evidence_{tag}_book.jpg", scale=scale)
+    data["baked"] = out.resolve().as_uri()
+    pl = cv2.imread(str(out))
+    data["plate_wh"] = [pl.shape[1], pl.shape[0]]
+    if data.get("hl"):
+        x, y, ww, hh = data.pop("hl")
+        data["hl_poly"] = [list(map(float, P(u, v) * scale)) for u, v in ((x, y), (x + ww, y), (x + ww, y + hh), (x, y + hh))]
 
 
 def render(browser, kind: str, data: dict, seconds: float, work: Path, tag: str) -> tuple[Path, Path]:
     data = dict(data, seconds=seconds)
-    if kind == "evidence" and not data.get("image"):
-        capture_page(browser, data, work, tag)
+    if kind == "evidence":
+        if data.get("pdf"):
+            capture_pdf(data, work, tag)
+        elif not data.get("image"):
+            capture_page(browser, data, work, tag)
+        elif data.get("style") == "book":   # a photo of the real page (e.g. the presenter's own copy of the book)
+            data["_crop"] = str(Path(str(data["image"]).replace("file://", "")))
+        if data.get("style") == "book":
+            book_page(data, work, tag)
     bg = data.pop("bg_video", None)
     if bg:  # a moving archive clip behind a transparent graphics layer
         bg = Path(str(bg).replace("file://", ""))
