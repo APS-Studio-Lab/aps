@@ -1,4 +1,6 @@
 name: Drive housekeeping
+# mkdir: creates every folder listed (one path per line) in 02_Renders/_admin/<file>.
+# move:  moves "src|dst" pairs listed in 02_Renders/_admin/<file>; a src ending in "/" moves a whole folder.
 # list: writes the studio tree (path;size) to 02_Renders/_admin/tree.txt in Drive.
 # trash: moves every path listed in 02_Renders/_admin/trash.txt to Drive's trash (restorable for 30 days).
 #        A line ending in "/" trashes that whole folder. Logs show counts only, never names.
@@ -6,10 +8,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "list or trash"
+        description: "list, mkdir, move or trash"
         required: true
         default: list
+      file:
+        description: "list file in 02_Renders/_admin (mkdir, move, trash)"
+        required: false
+        default: trash.txt
 env:
+  F: ${{ inputs.file }}
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 concurrency: { group: drive-admin, cancel-in-progress: false }
 jobs:
@@ -34,7 +41,7 @@ jobs:
         if: inputs.mode == 'trash'
         run: |
           set -e
-          rclone copyto -q "gdrive:$STUDIO_ROOT/02_Renders/_admin/trash.txt" trash.txt
+          rclone copyto -q "gdrive:$STUDIO_ROOT/02_Renders/_admin/$F" trash.txt
           ok=0; bad=0
           while IFS= read -r p || [ -n "$p" ]; do
             [ -z "$p" ] && continue
@@ -48,3 +55,35 @@ jobs:
           echo "moved to trash: $ok, failed: $bad"
           printf 'moved to trash: %s\nfailed: %s\n' "$ok" "$bad" > result.txt
           rclone copyto -q result.txt "gdrive:$STUDIO_ROOT/02_Renders/_admin/trash_result.txt"
+      - name: Mkdir
+        if: inputs.mode == 'mkdir'
+        run: |
+          set -e
+          rclone copyto -q "gdrive:$STUDIO_ROOT/02_Renders/_admin/$F" dirs.txt
+          ok=0; bad=0
+          while IFS= read -r p || [ -n "$p" ]; do
+            [ -z "$p" ] && continue; case "$p" in \#*) continue;; esac
+            rclone mkdir "gdrive:$STUDIO_ROOT/$p" >/dev/null 2>&1 && ok=$((ok+1)) || bad=$((bad+1))
+          done < dirs.txt
+          echo "folders: $ok, failed: $bad"
+          printf 'folders: %s\nfailed: %s\n' "$ok" "$bad" > result.txt
+          rclone copyto -q result.txt "gdrive:$STUDIO_ROOT/02_Renders/_admin/mkdir_result.txt"
+      - name: Move
+        if: inputs.mode == 'move'
+        run: |
+          set -e
+          rclone copyto -q "gdrive:$STUDIO_ROOT/02_Renders/_admin/$F" moves.txt
+          ok=0; bad=0; : > failed.txt
+          while IFS= read -r line || [ -n "$line" ]; do
+            [ -z "$line" ] && continue; case "$line" in \#*) continue;; esac
+            src="${line%%|*}"; dst="${line#*|}"
+            if [ "${src%/}" != "$src" ]; then
+              rclone move "gdrive:$STUDIO_ROOT/${src%/}" "gdrive:$STUDIO_ROOT/${dst%/}" --delete-empty-src-dirs >/dev/null 2>&1 \
+                && { rclone rmdir "gdrive:$STUDIO_ROOT/${src%/}" >/dev/null 2>&1 || true; ok=$((ok+1)); } || { bad=$((bad+1)); echo "$line" >> failed.txt; }
+            else
+              rclone moveto "gdrive:$STUDIO_ROOT/$src" "gdrive:$STUDIO_ROOT/$dst" >/dev/null 2>&1 && ok=$((ok+1)) || { bad=$((bad+1)); echo "$line" >> failed.txt; }
+            fi
+          done < moves.txt
+          echo "moved: $ok, failed: $bad"
+          { printf 'moved: %s\nfailed: %s\n' "$ok" "$bad"; cat failed.txt; } > result.txt
+          rclone copyto -q result.txt "gdrive:$STUDIO_ROOT/02_Renders/_admin/move_result.txt"
