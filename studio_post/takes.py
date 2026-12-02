@@ -478,7 +478,20 @@ def main(argv=None):
     a1 = sub.add_parser("plan"); a1.add_argument("clips"); a1.add_argument("script"); a1.add_argument("out")
     a1.add_argument("--max-minutes", type=float, default=None)
     a2 = sub.add_parser("assemble"); a2.add_argument("clips"); a2.add_argument("plan"); a2.add_argument("out")
+    a3 = sub.add_parser("sync"); a3.add_argument("clips"); a3.add_argument("out")
     a = ap.parse_args(argv)
+    if a.cmd == "sync":   # only the voice-to-camera offsets (voice time = clip time + offset), for a hand-made plan
+        d, voice = Path(a.clips), voice_file(Path(a.clips))
+        res = {"voice": voice.name if voice else None, "sync": {}, "score": {}, "duration": {}}
+        for c in clip_list(d):
+            res["duration"][c.name] = duration(c)
+            if voice:
+                off, sc = sync_any(c, voice)
+                res["sync"][c.name], res["score"][c.name] = off, round(sc, 3)
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        (Path(a.out) / "sync.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+        print("plan: synced", flush=True)
+        return
     if a.cmd == "plan":
         p = plan(Path(a.clips), Path(a.script), Path(a.out), a.max_minutes)
         k = sum(u["decision"] == "keep" for u in p["utterances"])

@@ -11,7 +11,7 @@ on:
         description: "Script file path under the studio folder (docx, md or txt)"
         required: true
       mode:
-        description: "plan or assemble"
+        description: "plan, assemble or sync"
         required: true
         default: plan
       max_minutes:
@@ -48,6 +48,12 @@ jobs:
           echo "::add-mask::$F"
           ROOT="gdrive:$STUDIO_ROOT"
           rclone copy "$ROOT/01_Inbox/$F" clips --exclude "_*/**" -q
+          if [ "$M" = sync ]; then
+            python -u -m studio_post.takes sync clips plan > takes.log 2>&1; st=$?
+            rclone copy plan "$ROOT/01_Inbox/$F/_plan" -q || true
+            rclone copyto takes.log "$ROOT/01_Inbox/$F/_plan/sync.log" -q
+            exit $st
+          fi
           if [ "$M" = plan ]; then
             EXT="${S##*.}"; rclone copyto "$ROOT/$S" "script.$EXT" -q
             python -u -m studio_post.takes plan clips "script.$EXT" plan ${MAXM:+--max-minutes "$MAXM"} > takes.log 2>&1; st=$?
