@@ -49,21 +49,21 @@ jobs:
           ROOT="gdrive:$STUDIO_ROOT"
           rclone copy "$ROOT/01_Inbox/$F" clips --exclude "_*/**" -q
           if [ "$M" = sync ]; then
-            python -u -m studio_post.takes sync clips plan > takes.log 2>&1; st=$?
+            st=0; python -u -m studio_post.takes sync clips plan > takes.log 2>&1 || st=$?
             rclone copy plan "$ROOT/01_Inbox/$F/_plan" -q || true
             rclone copyto takes.log "$ROOT/01_Inbox/$F/_plan/sync.log" -q
             exit $st
           fi
           if [ "$M" = plan ]; then
             EXT="${S##*.}"; rclone copyto "$ROOT/$S" "script.$EXT" -q
-            python -u -m studio_post.takes plan clips "script.$EXT" plan ${MAXM:+--max-minutes "$MAXM"} > takes.log 2>&1; st=$?
+            st=0; python -u -m studio_post.takes plan clips "script.$EXT" plan ${MAXM:+--max-minutes "$MAXM"} > takes.log 2>&1 || st=$?
             grep -E "^plan:" takes.log || true
             rclone copy plan "$ROOT/01_Inbox/$F/_plan" --exclude "_work/**" -q || true
             rclone copyto takes.log "$ROOT/01_Inbox/$F/_plan/takes.log" -q
           else
             rclone copy "$ROOT/01_Inbox/$F/_plan" plan --include "plan*.json" -q
             P=plan/plan.json; [ -f plan/plan_final.json ] && P=plan/plan_final.json
-            python -u -m studio_post.takes assemble clips "$P" assembled.mp4 > takes.log 2>&1; st=$?
+            st=0; python -u -m studio_post.takes assemble clips "$P" assembled.mp4 > takes.log 2>&1 || st=$?
             grep -E "^assembled" takes.log || true
             [ $st -eq 0 ] && rclone copyto assembled.mp4 "$ROOT/01_Inbox/${F}_assembled.mp4" -q
             rclone copyto takes.log "$ROOT/01_Inbox/$F/_plan/assemble.log" -q
