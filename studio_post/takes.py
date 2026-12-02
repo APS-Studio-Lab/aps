@@ -97,19 +97,23 @@ def voice_file(d: Path) -> Path | None:
 
 
 def sync_any(clip: Path, voice: Path) -> tuple[float, float]:
-    """Offset so that voice time = clip time + offset, whichever recording is longer (the recorder may have
-    started before or after the camera). Fails loudly when the match is weak."""
+    """Offset so that voice time = clip time + offset. Handles partial overlap (either recording may start or
+    stop first): normalised cross-correlation over every lag with at least 90 s of shared audio, scored on
+    the overlap only. Fails loudly when the match is weak."""
     from scipy.signal import fftconvolve
     from .ingest import _envelope, _pcm
     cam, vo = _envelope(_pcm(clip, 1000)), _envelope(_pcm(voice, 1000))
-    long_, short = (vo, cam) if len(vo) >= len(cam) else (cam, vo)
-    n = min(len(short), 100 * 600)  # match on up to 10 minutes of the shorter one
-    corr = fftconvolve(long_, short[:n][::-1], "valid") / n
-    i = int(np.argmax(corr))
-    score, runner = float(corr[i]), float(np.partition(corr, -200)[-200]) if len(corr) > 200 else 0.0
-    if score < 0.5 or score - runner < 0.15:
-        raise StageError(f"voice sync is unreliable (match {score:.2f}, runner-up {runner:.2f})")
-    off = i / 100 if len(vo) >= len(cam) else -i / 100
+    full = fftconvolve(vo, cam[::-1], "full")            # lag k: cam[j] vs vo[j + k - (len(cam)-1)]
+    ov = fftconvolve(np.ones(len(vo)), np.ones(len(cam)), "full")
+    minov = min(9000, len(cam), len(vo))
+    corr = np.where(ov >= minov - 0.5, full / np.maximum(ov, 1), -1.0)
+    i = int(np.argmax(corr)); score = float(corr[i])
+    far = np.abs(np.arange(len(corr)) - i) > 200       # runner-up at least 2 s away from the peak
+    runner = float(corr[far].max()) if far.any() else 0.0
+    if score < 0.45 or score - runner < 0.15:
+        raise StageError(f"voice sync is unreliable (match {score:.2f}, runner-up {runner:.2f}, "
+                         f"overlap {ov[i]/100:.0f}s)")
+    off = (i - (len(cam) - 1)) / 100
     return off, score
 
 
