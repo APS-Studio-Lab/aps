@@ -303,9 +303,22 @@ def main():
         keyer = Keyer(samples)
     except ValueError as e:
         die(f"green screen: {e}")
+    # garbage matte: whatever sits above the top edge of the green screen (wall, stand) is cut, and the same
+    # amount is cut from the bottom, so the frame is masked symmetrically
+    med = np.median(samples.astype(np.float32), axis=0)
+    gfrac = ((med[..., 1] - np.maximum(med[..., 0], med[..., 2])) > 25).mean(axis=1)
+    rows = np.nonzero(gfrac > 0.5)[0]
+    cut = 0
+    if len(rows):
+        cut = int(np.ceil((rows[0] + 1) / samples.shape[1] * fh)) + 4 if rows[0] > 0 else 0
+    cut = int(spec.get("presenter", {}).get("matte_tb", cut))
+    band = np.ones((fh, 1), np.float32)
+    if cut > 0:
+        band[:cut] = 0; band[fh - cut:] = 0
+    print(f"garbage matte: {cut}px top and bottom", flush=True)
     acc = np.zeros((fh, fw), np.float32)
     for i in np.linspace(0, n - 1, min(n, 10)).astype(int):
-        acc = np.maximum(acc, keyer.alpha(frames[i]))
+        acc = np.maximum(acc, keyer.alpha(frames[i]) * band)
     ys, xs = np.nonzero(acc > 0.5)
     if len(xs) < 1000:
         die("no presenter found in the green-screen matte")
@@ -313,11 +326,11 @@ def main():
     pl = spec.get("presenter", {})
     head_y = int(pl.get("head_y", 780))
     # at least big enough that his body runs off the bottom of the frame
-    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (fh - top))
+    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (fh - cut - top))
     print(f"presenter scale {scale:.3f}", flush=True)
     cw = min(fw, int(round(W / scale))); x0 = int(np.clip(cx - cw // 2, 0, fw - cw))
     sh = int(round(fh * scale)); dy = head_y - int(round(top * scale))
-    if dy + sh < H:
+    if dy + int(round((fh - cut) * scale)) < H:
         die("presenter does not reach the bottom of the frame: raise presenter.scale or head_y")
     face = (W / 2, head_y + 0.13 * sh)                  # punch-in centre: the eye line
     zmax = max([p["z"] for p in spec.get("punches", [])] + [1.0])
@@ -355,7 +368,7 @@ def main():
             if stills and i not in want:
                 continue
             fr = frames[i]
-            al = keyer.alpha(fr)
+            al = keyer.alpha(fr) * band
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
             fg = fg * TINT                                    # tungsten: the set's colour on him too
