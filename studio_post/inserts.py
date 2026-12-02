@@ -222,7 +222,7 @@ def _clip(im, box, data: dict, work: Path, tag: str, k: float = 1.0) -> None:
 
 def _norm_words(t: str) -> list[str]:
     import re
-    return [w for w in re.sub(r"[^\w$%.]+", " ", t.lower().replace("\u2019", "'")).split() if w.strip(".")]
+    return [w.strip(".") for w in re.sub(r"[^\w$%.]+", " ", t.lower().replace("\u2019", "'")).split() if w.strip(".")]
 
 
 def capture_pdf(data: dict, work: Path, tag: str) -> None:
