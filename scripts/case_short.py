@@ -87,17 +87,45 @@ def page_for(spec: dict, layer: str, work: Path, dur: float) -> Path:
     return out
 
 
+JOB_DIR = Path(".")
+
+
+def _pdf_page(pdf: Path, needle: str) -> int:
+    """The page of a PDF that carries the quoted words (the whole PDF is searched)."""
+    from studio_post.inserts import _norm_words
+    want = " ".join(_norm_words(needle))
+    n = int(next((l.split()[-1] for l in subprocess.run(["pdfinfo", str(pdf)], capture_output=True, text=True).stdout
+                  .splitlines() if l.startswith("Pages:")), "1"))
+    for pg in range(1, n + 1):
+        txt = subprocess.run(["pdftotext", "-f", str(pg), "-l", str(pg), "-layout", str(pdf), "-"],
+                             capture_output=True, text=True).stdout
+        if want in " ".join(_norm_words(txt)):
+            return pg
+    return 1
+
+
 def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
     """The real page: either an image of it, or the live url (with hl_text, the exact line is found and marked;
     alternates are tried in order). Never a recreation."""
-    if ev.get("hl_text") and not ev.get("image"):
-        from studio_post.inserts import capture_page
+    if (ev.get("hl_text") or ev.get("pdf")) and not ev.get("image"):
+        from studio_post.inserts import capture_page, capture_pdf
         from studio_post.util import StageError
         hl_time = ev.pop("hl_at", None)
         errs = []
         for alt in [dict(ev)] + [dict(ev, **a) for a in ev.get("alternates", [])]:
             try:
-                capture_page(br, alt, work, f"case{k}")
+                if alt.get("pdf"):          # a saved copy of the real page (browser "Save as PDF"), in the job folder
+                    pdf = Path(alt["pdf"])
+                    if not pdf.is_absolute() and not str(pdf).startswith("http"):
+                        pdf = JOB_DIR / pdf
+                        if not pdf.exists():
+                            raise StageError(f"evidence: {alt['pdf']} is not in the job folder")
+                    alt["pdf"] = str(pdf)
+                    if "page" not in alt and alt.get("hl_text") and not str(pdf).startswith("http"):
+                        alt["page"] = _pdf_page(pdf, alt["hl_text"])
+                    capture_pdf(alt, work, f"case{k}")
+                else:
+                    capture_page(br, alt, work, f"case{k}")
                 break
             except StageError as e:
                 errs.append(str(e))
@@ -321,11 +349,13 @@ def sound_bed(spec: dict, dur: float, out: Path) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("spec"); ap.add_argument("source"); ap.add_argument("out")
-    ap.add_argument("--work", default="work_case"); ap.add_argument("--preview", type=float, default=0)
+    ap.add_argument("--work", default="work_case"); ap.add_argument("--job-dir", default="."); ap.add_argument("--preview", type=float, default=0)
     ap.add_argument("--gfx-offset", type=float, default=0, help="local look-dev only: graphics time offset")
     ap.add_argument("--stills", default="", help="look-dev: comma list of seconds to write as JPEGs instead of a video")
     a = ap.parse_args()
     spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
+    global JOB_DIR
+    JOB_DIR = Path(a.job_dir).resolve()
     src = Path(a.source)
     if not src.exists():
         die(f"source not found: {src}")
