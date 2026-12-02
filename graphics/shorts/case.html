@@ -9,11 +9,11 @@
 <style>
 html,body{background:transparent}
 body.back{background:#0d0906}
-#big{position:absolute;left:0;right:0;text-align:center;white-space:nowrap;direction:rtl;
+#big,.big2{position:absolute;left:0;right:0;text-align:center;white-space:nowrap;direction:rtl;
   font:900 calc(var(--u)*var(--bigsize,170))/1 Cairo;color:#e9dcc0;letter-spacing:calc(var(--u)*-1);
   background:linear-gradient(180deg,#fff2d6 0%,#d8b36a 55%,#8a6a35 100%);-webkit-background-clip:text;background-clip:text;
   -webkit-text-fill-color:transparent;filter:url(#oldink) drop-shadow(0 0 calc(var(--u)*18) rgba(255,190,90,.35))}
-#big b{font-weight:900}
+#big b,.big2 b{font-weight:900}
 /* front */
 #file{position:absolute;top:calc(var(--u)*44);left:calc(var(--u)*40);font:calc(var(--u)*19)/1.3 Typewriter;
   color:rgba(240,225,195,.82);letter-spacing:calc(var(--u)*2);direction:ltr}
@@ -34,6 +34,7 @@ body.back{background:#0d0906}
 .print{position:absolute;inset:4% 4% 11% 4%;background-size:100% auto;background-position:top center;background-repeat:no-repeat;
   filter:grayscale(1) contrast(1.2) brightness(1.04) sepia(.28);mix-blend-mode:multiply}
 .srcline{position:absolute;left:5%;right:5%;bottom:3.5%;font:calc(var(--u)*20) Typewriter;opacity:.85}
+.strike{position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:#b0160e;transform-origin:right;transform:scaleX(0);opacity:.85}
 .stamp{font:calc(var(--u)*58)/1 Ruqaa;padding:calc(var(--u)*12) calc(var(--u)*26) calc(var(--u)*4);filter:url(#rough);color:#b0160e;border-color:#b0160e;background:rgba(176,22,14,.06)}
 #sub{position:absolute;left:calc(var(--u)*40);right:calc(var(--u)*40);top:calc(var(--u)*1080);text-align:center;direction:rtl;
   font:900 calc(var(--u)*50)/1.25 Cairo;color:#fff;text-shadow:0 calc(var(--u)*3) calc(var(--u)*14) rgba(0,0,0,.95),0 0 calc(var(--u)*3) rgba(0,0,0,.9)}
@@ -65,18 +66,19 @@ if (BACK) {
   // the scene's own dust, grain and vignette go over the presenter, so they live in the front pass / the finish
   document.querySelectorAll(".dust,.vignette,canvas.grain").forEach((e) => (e.style.display = "none"));
   Scene.dust = []; Scene.grain = el("canvas", "", null); Scene.grain.width = Scene.grain.height = 1;
-  if (D.big) {
-    const b = el("div", "", Scene.cam, D.big.text); b.id = "big";
-    b.style.top = Ux(D.big.top ?? 430) + "px";
-    if (D.big.size) b.style.setProperty("--bigsize", D.big.size);
-  }
+  const BIGS = D.bigs || (D.big ? [D.big] : []);
+  const bigEls = BIGS.map((g, i) => {
+    const b = el("div", "", Scene.cam, g.text); if (i === 0) b.id = "big"; else b.className = "big2";
+    b.style.top = Ux(g.top ?? 430) + "px";
+    if (g.size) b.style.setProperty("--bigsize", g.size);
+    return b;
+  });
   bindRender((t) => {
-    const b = $("big"), g = D.big;
-    if (b) {
-      const p = seg(t, g.at, g.at + .6), q = 1 - seg(t, g.until - .5, g.until);
+    BIGS.forEach((g, i) => {
+      const b = bigEls[i], p = seg(t, g.at, g.at + .6), q = 1 - seg(t, g.until - .5, g.until);
       b.style.opacity = eOut(p) * q * (0.92 + 0.08 * Math.sin(t * 23));     // lamp flicker on the ink
       b.style.transform = `scale(${1.08 - 0.08 * eOut(p) + 0.03 * seg(t, g.at, g.until)})`;
-    }
+    });
   });
 } else {
   installFilters();
@@ -94,15 +96,14 @@ const O = D.objects || {};
           <div style="font-size:${Ux(26)}px">${D.tag_small || ""}</div></div>`; })()
     : `<div class="string"></div><div class="body"><div class="hole"></div>
     <div class="txt ink">${D.tag || ""}<small>${D.tag_small || ""}</small></div></div>`); tag.id = "tag";
-  // index card: the steps
-  let card = null, ticks = [];
-  if (D.card) {
-    const C = D.card;
+  // index cards: the steps
+  function buildCard(C, k) {
+    let card = null, ticks = [];
     if (O.card) {
       // the real index card: title above the red line, one step on each ruled line, ticks in the left margin
       const W = Ux(530), H = W / O.card.aspect, top = (k) => H * (0.206 + 0.0805 * k);
       const safe = (D.layout || {}).safe_y || innerHeight;
-      card = makeSheet(stage, { w: W, h: H, x: Ux(34), y: Math.min(Ux(150), safe - H - Ux(20)), rot: 1.4, seed: 7, rough: 0 });
+      card = makeSheet(stage, { w: W, h: H, x: Ux(34), y: Math.min(Ux(150), safe - H - Ux(20)), rot: 1.4, seed: 7 + k * 5, rough: 0 });
       photo(card.sheet, O.card);
       card.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;right:${Ux(40)}px;top:${H * 0.125 - Ux(50)}px;font-size:${Ux(42)}px;transform:rotate(-1deg)">${C.title}</div>
         ${C.lines.map((l, i) => `<div class="rtl hand line" style="position:absolute;right:${Ux(44 + (i % 2) * 8)}px;left:${Ux(120)}px;top:${top(2 * i + 1) - Ux(46)}px;font-size:${Ux(38)}px;transform:rotate(${[-1.2, .8, -.4, 1.1, -.9][i % 5]}deg)"><span>${"١٢٣٤٥٦٧٨٩"[i]} - ${l.text}</span></div>`).join("")}
@@ -112,7 +113,7 @@ const O = D.objects || {};
         }).join("")}</svg>`;
     } else {
     const W = Ux(560), H = Ux(130 + 62 * C.lines.length);
-    card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(10), y: Ux(150), rot: 1.6, seed: 7, rough: .3 });
+    card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 + Ux(10), y: Ux(150), rot: 1.6, seed: 7 + k * 5, rough: .3 });
     card.sheet.innerHTML = `<div class="rtl ink" style="position:absolute;inset:${Ux(26)}px ${Ux(34)}px">
       <div class="title">${C.title}</div><div class="rule thin" style="margin-bottom:${Ux(10)}px"></div>
       ${C.lines.map((l, i) => `<div class="line"><span class="no">0${i + 1}</span><span>${l.text}</span></div>`).join("")}</div>
@@ -121,17 +122,22 @@ const O = D.objects || {};
         return `<path class="pencil" stroke-width="${Ux(5)}" d="M${x} ${y} l${Ux(13)} ${Ux(14)} l${Ux(30)} ${-Ux(34)}"/>`;
       }).join("")}</svg>`;
     }
-    ticks = [...card.sheet.querySelectorAll("path")];
     card.lines = [...card.sheet.querySelectorAll(".line")];
+    if (C.stamp) { card.stamp = el("div", "stamp", card.sheet, C.stamp.text); card.stamp.style.cssText += `left:${C.stamp.x ?? 10}%;top:${C.stamp.y ?? 55}%`; }
+    if (C.strike) {   // strike-throughs, one per listed line
+      card.strikes = C.strike.map((sk) => { const ln0 = card.lines[sk.line], ln = ln0.querySelector("span") || ln0; ln.style.position = "relative"; ln.style.display = "inline-block"; const sv = el("div", "strike", ln); return { el: sv, at: sk.at }; });
+    }
+    return { C, card, ticks: [...card.sheet.querySelectorAll("path")], lines: [...card.sheet.querySelectorAll(".line")] };
   }
-  // the real page, printed on newsprint
-  let ev = null, hl = null, st = null;
-  if (D.evidence) {
-    const E = D.evidence, ar = E.aspect || 0.8;
+  const CARDS = (D.cards || (D.card ? [D.card] : [])).map(buildCard);
+  // the real pages, printed on newsprint
+  function buildEv(E, k) {
+    let ev = null, hl = null, st = null;
+    const ar = E.aspect || 0.8;
     let W = Ux(600), H = W / ar * 0.92 + Ux(40);
-    if (H > Ux(D.evidence.max_h || 500)) { H = Ux(D.evidence.max_h || 500); }
+    if (H > Ux(E.max_h || 500)) { H = Ux(E.max_h || 500); }
     H = Math.min(H, ((D.layout || {}).safe_y || innerHeight) - Ux(120) - Ux(24));
-    ev = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31, rough: .35 });
+    ev = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31 + k * 7, rough: .35 });
     ev.sheet.innerHTML = `<div class="print" style="background-image:url('${E.image}')"></div>
       <div class="srcline ink ltr">${E.source}</div>`;
     if (E.hl) {
@@ -139,19 +145,23 @@ const O = D.objects || {};
       hl.style.cssText += `left:${4 + x * 92}%;top:calc(4% + ${y} * ${W * 0.92}px);width:${w * 92}%;height:${h * W * 0.92}px`;
     }
     if (E.stamp) { st = el("div", "stamp", ev.sheet, E.stamp.text); st.style.cssText += `left:${E.stamp.x ?? 8}%;top:${E.stamp.y ?? 22}%`; }
+    return { E, ev, hl, st };
   }
-  // a scrap with a pencil cross
-  let scrap = null, cross = [];
-  if (D.scrap) {
+  const EVS = (D.evidences || (D.evidence ? [D.evidence] : [])).map(buildEv);
+  // scraps, some with a pencil cross
+  function buildScrap(Sp, k) {
+    let scrap = null, cross = [];
     const W = Ux(360), H = O.scrap ? W / O.scrap.aspect : Ux(120);
-    const sy = Math.min(Ux(D.scrap.y ?? 545), ((D.layout || {}).safe_y || innerHeight) - H - Ux(10));
-    scrap = makeSheet(stage, { w: W, h: H, x: Ux(D.scrap.x ?? 40), y: sy, rot: 4, seed: 12, rough: .8 });
+    const sy = Math.min(Ux(Sp.y ?? 545), ((D.layout || {}).safe_y || innerHeight) - H - Ux(10));
+    scrap = makeSheet(stage, { w: W, h: H, x: Ux(Sp.x ?? 40), y: sy, rot: 4, seed: 12 + k * 3, rough: .8 });
     if (O.scrap) photo(scrap.sheet, O.scrap);
-    scrap.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;inset:0;display:grid;place-items:center;font-size:${Ux(44)}px;transform:rotate(-2deg)">${D.scrap.text}</div>
-      <svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
-      <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>`;
+    scrap.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;inset:0;display:grid;place-items:center;font-size:${Ux(44)}px;transform:rotate(-2deg)">${Sp.text}</div>
+      ${Sp.cross_at != null ? `<svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
+      <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>` : ""}`;
     cross = [...scrap.sheet.querySelectorAll("path")];
+    return { Sp, scrap, cross };
   }
+  const SCRAPS = (D.scraps || (D.scrap ? [D.scrap] : [])).map(buildScrap);
   stage.appendChild(tag);                          // the tag hangs in front of the papers
   const sub = el("div", "", stage); sub.id = "sub";
   const flash = el("div", "", document.body); flash.id = "flash";
@@ -165,34 +175,39 @@ const O = D.objects || {};
   window.render = (t) => {
     file.style.opacity = seg(t, .2, .8);
     // tag drops in on its string, then sways
-    const tp = seg(t, D.tag_at ?? .3, (D.tag_at ?? .3) + .7);
+    const TAGS = D.tags || [{ text: D.tag, small: D.tag_small, at: D.tag_at ?? .3 }];
+    const cur = [...TAGS].reverse().find((g) => t >= g.at) || TAGS[0];
+    if (tag._cur !== cur) { const h = tag.querySelector(".hand,.txt"); if (h) h.innerHTML = `${cur.text || ""}<div style="font-size:.87em">${cur.small || ""}</div>`; tag._cur = cur; }
+    const tp = seg(t, cur.at, cur.at + .7);
     const sway = Math.sin(t * 1.9) * 2.2 * tp + (1 - tp) * 14 * Math.sin(tp * 9);
     tag.style.transform = `translateY(${(1 - eOut(tp)) * -Ux(170)}px) rotate(${sway}deg)`;
-    if (card) {
-      const C = D.card;
+    const gone = (h, at, until) => {        // a paper leaves upward when its beat is over
+      const out = until == null ? 0 : seg(t, until - .45, until);
+      h.style.opacity = t < at ? 0 : 1 - out;
+      if (out) h.style.transform += ` translateY(${-eInOut(out) * Ux(500)}px)`;
+    };
+    for (const { C, card, ticks, lines } of CARDS) {
       placeSheet(card, t, C.at, { from: [0.4, -0.35], dur: .7, startRot: 10 });
-      const out = seg(t, C.until - .45, C.until);
-      card.holder.style.opacity = t < C.at ? 0 : 1 - out;
-      card.holder.style.transform += ` translateY(${-eInOut(out) * Ux(500)}px)`;
+      gone(card.holder, C.at, C.until);
       C.lines.forEach((l, i) => {
         const w = seg(t, l.at - .35, l.at + .2);          // the pen writes the line, right to left
-        card.lines[i].style.opacity = O.card ? (t < l.at - .35 ? 0 : 1) : 0.18 + 0.82 * seg(t, l.at - .25, l.at + .05);
-        if (O.card) card.lines[i].style.clipPath = `inset(0 0 0 ${(1 - w) * 100}%)`;
-        drawPath(ticks[i], t, l.at + .05, .28);
+        lines[i].style.opacity = O.card ? (t < l.at - .35 ? 0 : 1) : 0.18 + 0.82 * seg(t, l.at - .25, l.at + .05);
+        if (O.card) lines[i].style.clipPath = `inset(0 0 0 ${(1 - w) * 100}%)`;
+        if (l.tick !== false) drawPath(ticks[i], t, (l.tick_at ?? l.at) + .05, .28); else ticks[i].style.opacity = 0;
       });
+      if (card.stamp) thump(card.stamp, t, C.stamp.at, -8);
+      (card.strikes || []).forEach((k) => (k.el.style.transform = `scaleX(${eOut(seg(t, k.at, k.at + .3))})`));
     }
-    if (ev) {
-      const E = D.evidence;
+    for (const { E, ev, hl, st } of EVS) {
       placeSheet(ev, t, E.at, { from: [-0.25, -0.6], dur: .8, startRot: -12 });
-      ev.holder.style.opacity = t < E.at ? 0 : 1;
-      const k = seg(t, E.at + .9, E.until ?? 1e9);
-      ev.sheet.querySelector(".print").style.backgroundPosition = `center ${-(E.scroll || 0) * eInOut(k)}px`;
+      gone(ev.holder, E.at, E.until);
       if (hl) stroke(hl, t, E.hl_at ?? E.at + 1.0, .5, false);
       if (st) thump(st, t, E.stamp.at, -9);
     }
-    if (scrap) {
-      placeSheet(scrap, t, D.scrap.at, { from: [-0.6, 0.1], dur: .5, startRot: 18 });
-      cross.forEach((p, i) => drawPath(p, t, D.scrap.cross_at + i * .18, .2));
+    for (const { Sp, scrap, cross } of SCRAPS) {
+      placeSheet(scrap, t, Sp.at, { from: [-0.6, 0.1], dur: .5, startRot: 18 });
+      gone(scrap.holder, Sp.at, Sp.until);
+      cross.forEach((p, i) => drawPath(p, t, Sp.cross_at + i * .18, .2));
     }
     // documentary subtitles: one line at a time, words set as they are said
     const s = (D.subs || []).find((x) => t >= x.at && t < x.until);
