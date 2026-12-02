@@ -36,18 +36,27 @@ def die(msg: str):
 
 # ---------------------------------------------------------------- source
 def read_segment(src: Path, start: float, dur: float) -> np.ndarray:
-    tr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
-                         "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout.strip()
-    vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + [f"fps={FPS}", "scale=1920:1080:flags=lanczos", "format=bgr24"])
+    """Frames at 30 fps, tone-mapped, at 1920x1080, or at 1080x1920 for a portrait (9:16) source."""
+    pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=color_transfer,width,height:stream_side_data=rotation", "-of", "json",
+                                    str(src)], capture_output=True, text=True).stdout or "{}")
+    st = (pr.get("streams") or [{}])[0]
+    tr = st.get("color_transfer", "")
+    w, h = int(st.get("width", 1920)), int(st.get("height", 1080))
+    rot = abs(int(float(next((d.get("rotation", 0) for d in st.get("side_data_list", []) if "rotation" in d), 0))))
+    if rot in (90, 270):
+        w, h = h, w
+    fw, fh = (1080, 1920) if h > w else (1920, 1080)
+    vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + [f"fps={FPS}", f"scale={fw}:{fh}:flags=lanczos", "format=bgr24"])
     p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
                         "-vf", vf, "-f", "rawvideo", "-"], capture_output=True)
     if p.returncode:
         die(f"could not read the source: {p.stderr.decode(errors='replace')[-300:]}")
     fr = np.frombuffer(p.stdout, np.uint8)
-    n = fr.size // (1920 * 1080 * 3)
+    n = fr.size // (fw * fh * 3)
     if n == 0:
         die("no frames in the requested window")
-    return fr[: n * 1920 * 1080 * 3].reshape(n, 1080, 1920, 3)
+    return fr[: n * fw * fh * 3].reshape(n, fh, fw, 3)
 
 
 # ---------------------------------------------------------------- pages
@@ -287,13 +296,14 @@ def main():
     n = len(frames)
     print(f"{n} frames", flush=True)
 
-    samples = np.stack([cv2.resize(frames[i], (640, 360), interpolation=cv2.INTER_AREA)
+    fh, fw = frames.shape[1:3]
+    samples = np.stack([cv2.resize(frames[i], (640, 360) if fw > fh else (360, 640), interpolation=cv2.INTER_AREA)
                         for i in np.linspace(0, n - 1, min(n, 12)).astype(int)])
     try:
         keyer = Keyer(samples)
     except ValueError as e:
         die(f"green screen: {e}")
-    acc = np.zeros((1080, 1920), np.float32)
+    acc = np.zeros((fh, fw), np.float32)
     for i in np.linspace(0, n - 1, min(n, 10)).astype(int):
         acc = np.maximum(acc, keyer.alpha(frames[i]))
     ys, xs = np.nonzero(acc > 0.5)
@@ -303,10 +313,10 @@ def main():
     pl = spec.get("presenter", {})
     head_y = int(pl.get("head_y", 780))
     # at least big enough that his body runs off the bottom of the frame
-    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (1080 - top))
+    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (fh - top))
     print(f"presenter scale {scale:.3f}", flush=True)
-    cw = int(round(W / scale)); x0 = int(np.clip(cx - cw // 2, 0, 1920 - cw))
-    sh = int(round(1080 * scale)); dy = head_y - int(round(top * scale))
+    cw = min(fw, int(round(W / scale))); x0 = int(np.clip(cx - cw // 2, 0, fw - cw))
+    sh = int(round(fh * scale)); dy = head_y - int(round(top * scale))
     if dy + sh < H:
         die("presenter does not reach the bottom of the frame: raise presenter.scale or head_y")
     face = (W / 2, head_y + 0.13 * sh)                  # punch-in centre: the eye line

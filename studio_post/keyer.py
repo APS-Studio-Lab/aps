@@ -30,7 +30,7 @@ class Keyer:
             plate[..., c] = F @ coef
         plate = np.clip(plate, 0, 1)
         self.screen_green = cv2.resize(
-            np.maximum(plate[..., 1] - np.maximum(plate[..., 2], plate[..., 0]), 0.05), (960, 540),
+            np.maximum(plate[..., 1] - np.maximum(plate[..., 2], plate[..., 0]), 0.05), (960, 540) if w >= h else (540, 960),
             interpolation=cv2.INTER_CUBIC)
         self.lo, self.hi, self.choke = lo, hi, choke
         self._k9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
@@ -38,7 +38,8 @@ class Keyer:
 
     def alpha(self, frame: np.ndarray) -> np.ndarray:
         H, W = frame.shape[:2]
-        sm = cv2.resize(frame, (960, 540), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+        sw, shh = (960, 540) if W >= H else (540, 960)
+        sm = cv2.resize(frame, (sw, shh), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
         b, g, r = sm[..., 0], sm[..., 1], sm[..., 2]
         ratio = (g - np.maximum(r, b)) / self.screen_green
         a = 1 - _smoothstep(self.lo, self.hi, ratio)
@@ -47,7 +48,7 @@ class Keyer:
         if n > 1:
             core = (lab == 1 + np.argmax(st[1:, cv2.CC_STAT_AREA])).astype(np.uint8)
         ff = core.copy()
-        cv2.floodFill(ff, np.zeros((542, 962), np.uint8), (0, 0), 1)
+        cv2.floodFill(ff, np.zeros((shh + 2, sw + 2), np.uint8), (0, 0), 1)
         # Fill holes inside the presenter (specks in a dark shirt, glasses) but NOT the green seen through a
         # loop of arm and body: those holes are screen, and filling them left a grey/brown patch.
         holes = ((ff == 0) & (core == 0)).astype(np.uint8)
