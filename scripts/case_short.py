@@ -112,7 +112,13 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
         from studio_post.util import StageError
         hl_time = ev.pop("hl_at", None)
         errs = []
-        for alt in [dict(ev)] + [dict(ev, **a) for a in ev.get("alternates", [])]:
+        tries = [dict(ev)]
+        for a in ev.get("alternates", []):
+            t = dict(ev, **a)
+            if "url" in a and "pdf" not in a:
+                t.pop("pdf", None)          # a live page instead of the saved copy
+            tries.append(t)
+        for alt in tries:
             try:
                 if alt.get("pdf"):          # a saved copy of the real page (browser "Save as PDF"), in the job folder
                     pdf = Path(alt["pdf"])
