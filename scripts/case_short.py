@@ -35,8 +35,7 @@ def die(msg: str):
 
 
 # ---------------------------------------------------------------- source
-def read_segment(src: Path, start: float, dur: float) -> np.ndarray:
-    """Frames at 30 fps, tone-mapped, at 1920x1080, or at 1080x1920 for a portrait (9:16) source."""
+def _probe(src: Path):
     pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                     "stream=color_transfer,width,height:stream_side_data=rotation", "-of", "json",
                                     str(src)], capture_output=True, text=True).stdout or "{}")
@@ -48,15 +47,32 @@ def read_segment(src: Path, start: float, dur: float) -> np.ndarray:
         w, h = h, w
     fw, fh = (1080, 1920) if h > w else (1920, 1080)
     vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + [f"fps={FPS}", f"scale={fw}:{fh}:flags=lanczos", "format=bgr24"])
-    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
-                        "-vf", vf, "-f", "rawvideo", "-"], capture_output=True)
-    if p.returncode:
-        die(f"could not read the source: {p.stderr.decode(errors='replace')[-300:]}")
-    fr = np.frombuffer(p.stdout, np.uint8)
-    n = fr.size // (fw * fh * 3)
-    if n == 0:
-        die("no frames in the requested window")
-    return fr[: n * fw * fh * 3].reshape(n, fh, fw, 3)
+    return fw, fh, vf
+
+
+def read_segment(src: Path, start: float, dur: float):
+    """Frames at 30 fps, tone-mapped, at 1920x1080, or 1080x1920 for a portrait (9:16) source, streamed one at a
+    time (a full short does not fit in memory). Yields (fw, fh) first."""
+    fw, fh, vf = _probe(src)
+    yield fw, fh
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
+                          "-vf", vf, "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    size = fw * fh * 3
+    while True:
+        buf = p.stdout.read(size)
+        if len(buf) < size:
+            break
+        yield np.frombuffer(buf, np.uint8).reshape(fh, fw, 3)
+    p.stdout.close(); p.wait()
+
+
+def frame_at(src: Path, t: float) -> np.ndarray:
+    fw, fh, vf = _probe(src)
+    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf,
+                        "-f", "rawvideo", "-"], capture_output=True)
+    if len(p.stdout) < fw * fh * 3:
+        die(f"could not read the source at {t:.1f}s: {p.stderr.decode(errors='replace')[-300:]}")
+    return np.frombuffer(p.stdout[:fw * fh * 3], np.uint8).reshape(fh, fw, 3)
 
 
 # ---------------------------------------------------------------- pages
@@ -71,7 +87,31 @@ def page_for(spec: dict, layer: str, work: Path, dur: float) -> Path:
     return out
 
 
-def evidence(br: Browser, ev: dict, work: Path) -> None:
+def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
+    """The real page: either an image of it, or the live url (with hl_text, the exact line is found and marked;
+    alternates are tried in order). Never a recreation."""
+    if ev.get("hl_text") and not ev.get("image"):
+        from studio_post.inserts import capture_page
+        from studio_post.util import StageError
+        hl_time = ev.pop("hl_at", None)
+        errs = []
+        for alt in [dict(ev)] + [dict(ev, **a) for a in ev.get("alternates", [])]:
+            try:
+                capture_page(br, alt, work, f"case{k}")
+                break
+            except StageError as e:
+                errs.append(str(e))
+        else:
+            die("evidence: " + " | ".join(errs))
+        im = cv2.imread(alt["_crop"])
+        ar = im.shape[1] / im.shape[0]
+        ev.update(image=alt["image"], aspect=ar, source=alt.get("source", ev.get("source")))
+        if alt.get("hl"):      # case.html wants y and h in units of the print's width
+            x, y, w, h = alt["hl"]
+            ev["hl"] = [x, y / ar, w, h / ar]
+        if hl_time is not None:
+            ev["hl_at"] = hl_time
+        return
     img = ev.get("image")
     if not img:
         if not ev.get("url"):
@@ -80,7 +120,7 @@ def evidence(br: Browser, ev: dict, work: Path) -> None:
         try:
             page.goto(ev["url"], wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(4000)
-            img = str(work / "evidence_full.png")
+            img = str(work / f"evidence_full{k}.png")
             page.screenshot(path=img)
         except Exception as e:  # noqa: BLE001
             die(f"could not capture the evidence page: {e}")
@@ -92,7 +132,7 @@ def evidence(br: Browser, ev: dict, work: Path) -> None:
     if ev.get("crop"):                                   # [x0, y0, x1, y1] in screenshot pixels
         x0, y0, x1, y1 = ev["crop"]
         im = im[y0:y1, x0:x1]
-    out = work / "evidence.png"
+    out = work / f"evidence{k}.png"
     cv2.imwrite(str(out), im)
     ev["image"] = out.resolve().as_uri()
     ev["aspect"] = im.shape[1] / im.shape[0]
@@ -238,26 +278,31 @@ def sound_bed(spec: dict, dur: float, out: Path) -> None:
     bed += 0.035 * _noise(n, 3, 40, 300)
     bed *= np.minimum(1, t / 1.2) * np.minimum(1, np.maximum(0, (dur - t) / 0.6))
     ev: list[tuple[float, str, float]] = []
-    if spec.get("big"):
-        ev.append((spec["big"]["at"], "boom", .55))
-    c = spec.get("card")
-    if c:
+    many = lambda one, lst: spec.get(lst) or ([spec[one]] if spec.get(one) else [])
+    for g in many("big", "bigs"):
+        ev.append((g["at"], "boom", .55))
+    for c in many("card", "cards"):
         ev.append((c["at"], "paper", .5))
-        a, b = c.get("clock", [c["at"], c["until"]])
-        ev += [(x, "tick", .32) for x in np.arange(a, b, 0.5)]
-        for i, l in enumerate(c["lines"]):
+        if c.get("clock"):
+            a, b = c["clock"]
+            ev += [(x, "tick", .32) for x in np.arange(a, b, 0.5)]
+        for l in c["lines"]:
             ev += [(l["at"] - .25 + k * .07, "type", .35) for k in range(3)]
             ev.append((l["at"] + .05, "pencil", .45))
-        ev.append((c["until"] - .45, "whoosh", .4))
-    e = spec.get("evidence")
-    if e:
+        if c.get("stamp"):
+            ev.append((c["stamp"]["at"], "stamp", .7))
+        for sk in c.get("strike", []):
+            ev.append((sk["at"], "pencil", .45))
+        if c.get("until") is not None:
+            ev.append((c["until"] - .45, "whoosh", .4))
+    for e in many("evidence", "evidences"):
         ev.append((e["at"] - .25, "whoosh", .5)); ev.append((e["at"] + .45, "paper", .55))
         if e.get("stamp"):
             ev.append((e["stamp"]["at"], "stamp", .7))
-    s = spec.get("scrap")
-    if s:
+    for s in many("scrap", "scraps"):
         ev.append((s["at"], "paper", .45))
-        ev += [(s["cross_at"] + k * .18, "pencil", .45) for k in range(2)]
+        if s.get("cross_at") is not None:
+            ev += [(s["cross_at"] + k * .18, "pencil", .45) for k in range(2)]
     ev += [(x["at"], x["kind"], x.get("gain", .5)) for x in spec.get("sfx", [])]
     for i, (a, kind, g) in enumerate(ev):
         x = sfx(kind, 100 + i) * g
@@ -292,13 +337,13 @@ def main():
     start, end = float(spec["start"]), float(spec["end"])
     dur = end - start
     clip = a.preview or dur
-    frames = read_segment(src, start, clip)
-    n = len(frames)
+    n = int(round(clip * FPS))
     print(f"{n} frames", flush=True)
-
-    fh, fw = frames.shape[1:3]
-    samples = np.stack([cv2.resize(frames[i], (640, 360) if fw > fh else (360, 640), interpolation=cv2.INTER_AREA)
-                        for i in np.linspace(0, n - 1, min(n, 12)).astype(int)])
+    probe_t = [start + x for x in np.linspace(0.2, max(0.2, clip - 0.2), min(n, 12))]
+    probes = [frame_at(src, t) for t in probe_t]
+    fh, fw = probes[0].shape[:2]
+    samples = np.stack([cv2.resize(f, (640, 360) if fw > fh else (360, 640), interpolation=cv2.INTER_AREA)
+                        for f in probes])
     try:
         keyer = Keyer(samples)
     except ValueError as e:
@@ -317,8 +362,8 @@ def main():
         band[:cut] = 0; band[fh - cut:] = 0
     print(f"garbage matte: {cut}px top and bottom", flush=True)
     acc = np.zeros((fh, fw), np.float32)
-    for i in np.linspace(0, n - 1, min(n, 10)).astype(int):
-        acc = np.maximum(acc, keyer.alpha(frames[i]) * band)
+    for f in probes:
+        acc = np.maximum(acc, keyer.alpha(f) * band)
     ys, xs = np.nonzero(acc > 0.5)
     if len(xs) < 1000:
         die("no presenter found in the green-screen matte")
@@ -352,8 +397,8 @@ def main():
     stills = [float(x) for x in a.stills.split(",") if x]
     want = {int(round((s - a.gfx_offset) * FPS)) for s in stills}
     with Browser() as br:
-        if spec.get("evidence"):
-            evidence(br, spec["evidence"], work)
+        for k, e in enumerate(spec.get("evidences") or ([spec["evidence"]] if spec.get("evidence") else [])):
+            evidence(br, e, work, k)
         spec["objects"] = objects(work)
         back = frames_of(br, page_for(spec, "back", work, dur), n, False, a.gfx_offset)
         front = frames_of(br, page_for(spec, "front", work, dur), n, True, a.gfx_offset)
@@ -362,12 +407,15 @@ def main():
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
              "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", str(raw)],
             stdin=subprocess.PIPE)
+        src_frames = read_segment(src, start, clip); next(src_frames)
         for i in range(n):
+            fr = next(src_frames, None)
+            if fr is None:
+                n = i; break
             b = next(back)[..., :3].astype(np.float32)
             f = next(front)
             if stills and i not in want:
                 continue
-            fr = frames[i]
             al = keyer.alpha(fr) * band
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
@@ -416,13 +464,13 @@ def main():
     p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
                         "-i", str(src), "-i", str(bed),
                         "-filter_complex",
-                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,asplit[v][vs];"
+                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,aresample=48000,asplit[v][vs];"
                         f"[2:a]volume={voice_gain}dB[b];"
                         "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
-                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
                         f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - 0.3:.3f}:d=0.3[a]",
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                        "-ac", "2", "-shortest", a.out], capture_output=True)
+                        "-ac", "2", "-t", f"{n / FPS:.3f}", a.out], capture_output=True)
     if p.returncode:
         die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")
     print("done")
