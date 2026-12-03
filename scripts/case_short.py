@@ -10,7 +10,7 @@ Fails loudly if the source, the green screen, a plate or the evidence page is mi
 from __future__ import annotations
 
 import argparse
-import json
+import json, shutil
 import subprocess
 import sys
 import wave
@@ -430,10 +430,28 @@ def main():
     ap.add_argument("--work", default="work_case"); ap.add_argument("--job-dir", default="."); ap.add_argument("--preview", type=float, default=0)
     ap.add_argument("--gfx-offset", type=float, default=0, help="local look-dev only: graphics time offset")
     ap.add_argument("--stills", default="", help="look-dev: comma list of seconds to write as JPEGs instead of a video")
+    ap.add_argument("--evidence-only", action="store_true", help="capture the evidence pages and stop (check sources early)")
     a = ap.parse_args()
     spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
     global JOB_DIR
     JOB_DIR = Path(a.job_dir).resolve()
+    if a.evidence_only:
+        work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
+        outd = Path(a.out).parent; outd.mkdir(parents=True, exist_ok=True)
+        evs = spec.get("evidences") or ([spec["evidence"]] if spec.get("evidence") else [])
+        bad = []
+        with Browser() as br:
+            for k, e in enumerate(evs):
+                try:
+                    evidence(br, e, work, k)
+                    img = e["image"].replace("file://", "")
+                    shutil.copy(img, outd / f"evidence_{k + 1}.png")
+                    print(f"evidence {k + 1}: ok", flush=True)
+                except SystemExit as x:
+                    bad.append(k + 1); print(f"evidence {k + 1}: FAILED {x}", flush=True)
+        if bad:
+            die(f"evidence pages that could not be captured: {bad}")
+        print("evidence pages captured"); return
     src = Path(a.source)
     if not src.exists():
         die(f"source not found: {src}")
