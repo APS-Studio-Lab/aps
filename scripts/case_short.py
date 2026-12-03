@@ -66,6 +66,45 @@ def read_segment(src: Path, start: float, dur: float):
     p.stdout.close(); p.wait()
 
 
+def room_match(fg, al, back, x0, cw, W, sh, dy, m, look):
+    """Measure the set right around him (Lab mean, spread, colour) and the keyed presenter once, and return a fixed
+    transform that pulls his brightness, contrast, saturation and hue toward the room's light. He stays a little
+    brighter than the room (lift) so he still reads as the subject. Same transform on every frame: no flicker."""
+    lab = cv2.cvtColor(fg.astype(np.float32), cv2.COLOR_BGR2Lab).reshape(-1, 3)
+    w = (al > 0.9).reshape(-1)
+    P = lab[w]
+    P = P[P[:, 0] > np.percentile(P[:, 0], 60)]                     # his lit skin and face, not the black shirt
+    # the room: the plate band beside his head and shoulders, not under him
+    H = back.shape[0]
+    y0, y1 = max(0, dy + int(sh * 0.02)), min(H, dy + int(sh * 0.45))
+    band = cv2.cvtColor((back[y0:y1] / 255).astype(np.float32), cv2.COLOR_BGR2Lab).reshape(-1, 3)
+    B = band[band[:, 0] > np.percentile(band[:, 0], 35)]          # lit surfaces, not the dark gaps
+    pL, pa, pb = P[:, 0].mean(), P[:, 1].mean(), P[:, 2].mean()
+    bL, ba, bb = B[:, 0].mean(), B[:, 1].mean(), B[:, 2].mean()
+    lift = float(look.get("lift", 6.0))
+    tL = pL + m * ((bL + lift) - pL)                                 # target mean brightness
+    cs = 1 - m * float(look.get("desat", 0.42))                     # saturation toward the room's
+    pc = np.hypot(P[:, 1], P[:, 2]).mean(); bc = np.hypot(B[:, 1], B[:, 2]).mean()
+    hue_b = np.arctan2(bb, ba); hue_p = np.arctan2(pb, pa)
+    rot = m * float(look.get("hue", 0.6)) * (hue_b - hue_p)         # turn pink toward the bulb's amber
+    cr, sr = np.cos(rot), np.sin(rot)
+    print(f"room match: him L{pL:.0f} a{pa:.0f} b{pb:.0f} -> room L{bL:.0f} a{ba:.0f} b{bb:.0f}; "
+          f"target L{tL:.0f}, sat x{cs:.2f}, hue {np.degrees(rot):+.0f} deg", flush=True)
+
+    def apply(f):
+        L = cv2.cvtColor(f.astype(np.float32), cv2.COLOR_BGR2Lab)
+        l, a, bch = L[..., 0], L[..., 1], L[..., 2]
+        l2 = tL + (l - pL) * (1 - 0.18 * m)                         # a touch flatter, like the set
+        hi = np.clip((l2 - 55) / 30, 0, 1)                           # roll off the hot scalp
+        l2 = l2 - hi * hi * 12 * m
+        a2 = (a * cr - bch * sr) * cs; b2 = (a * sr + bch * cr) * cs
+        lows = np.clip(1 - l2 / 30, 0, 1)                            # blacks take the room's brown, not neutral
+        a2 = a2 + lows * m * ba * 0.5; b2 = b2 + lows * m * bb * 0.5
+        out = cv2.cvtColor(np.dstack([np.clip(l2, 0, 100), a2, b2]).astype(np.float32), cv2.COLOR_Lab2BGR)
+        return np.clip(out, 0, 1)
+    return apply
+
+
 def cut_source(src: Path, start: float, end: float, cuts: list, work: Path):
     """The source with the dropped ranges removed (picture and sound together), as one intermediate file.
     Each join gets a 12 ms audio fade so it never clicks."""
@@ -464,7 +503,8 @@ def main():
     amb = float(look.get("amber", 1.0))   # how far highlights lean amber (0 = neutral contrast only)
     kw = float(look.get("key_warm", 0.5)) # colour of the face key: 0 = white, 1 = full tungsten
     tint = (1 + float(look.get("tint", 1.0)) * (TINT - 1)).astype(np.float32)   # 1 = full tungsten pull, 0 = none
-    key = float(look.get("key", 0.0))     # a warm key pool on the face, from the bulb above
+    key = float(look.get("key", 0.0))
+    match = float(look.get("match", 0.0)); M = None     # a warm key pool on the face, from the bulb above
     kp = np.exp(-(((gx - face[0]) / (W * 0.30)) ** 2 + ((gy + dy - face[1] - 0.03 * sh) / (sh * 0.16)) ** 2)).astype(np.float32) if key else None
     shade = (1 - rl * np.clip(dist, 0, 1.4) ** 1.6 / 1.4 ** 1.6).astype(np.float32)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -503,6 +543,10 @@ def main():
                 fg = 0.42 + (fg - 0.42) * (1 + 0.28 * cine)
                 fg = fg * (1 + cine * amb * lum * (AMBER - 1)) + cine * amb * (1 - lum) ** 2 * LOWS
                 fg = np.clip(fg, 0, 1)
+            if match:                                         # sit him in the room's light: tone and colour from the set
+                if M is None:
+                    M = room_match(fg, al, b, x0, cw, W, sh, dy, match, look)
+                fg = M(fg)
             crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR) * 255
             crop = crop * shade[:sh, :, None]
             if kp is not None:
