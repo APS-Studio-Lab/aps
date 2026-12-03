@@ -509,6 +509,7 @@ def main():
     bed = work / "bed.wav"
     sound_bed(spec, n / FPS, bed)
     voice_gain = float(spec.get("mix", {}).get("bed_db", -4))
+    fo = 0.04 if spec.get("loop") else 0.3     # a loop ends on a word that runs into the opening: no fade
     p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
                         "-i", str(src), "-i", str(bed),
                         "-filter_complex",
@@ -516,7 +517,7 @@ def main():
                         f"[2:a]volume={voice_gain}dB[b];"
                         "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
                         "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
-                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - 0.3:.3f}:d=0.3[a]",
+                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
                         "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                         "-ac", "2", "-t", f"{n / FPS:.3f}", a.out], capture_output=True)
     if p.returncode:
