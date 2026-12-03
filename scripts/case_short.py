@@ -429,6 +429,9 @@ def main():
     dist = np.sqrt(((gx - W / 2) / (W * 0.55)) ** 2 + (np.maximum(gy - top_px, 0) / (sh * 0.62)) ** 2)
     rl = float(look.get("falloff", 0.55))
     cine = float(look.get("cine", 0.0))
+    amb = float(look.get("amber", 1.0))   # how far highlights lean amber (0 = neutral contrast only)
+    kw = float(look.get("key_warm", 0.5)) # colour of the face key: 0 = white, 1 = full tungsten
+    tint = (1 + float(look.get("tint", 1.0)) * (TINT - 1)).astype(np.float32)   # 1 = full tungsten pull, 0 = none
     key = float(look.get("key", 0.0))     # a warm key pool on the face, from the bulb above
     kp = np.exp(-(((gx - face[0]) / (W * 0.30)) ** 2 + ((gy + dy - face[1] - 0.03 * sh) / (sh * 0.16)) ** 2)).astype(np.float32) if key else None
     shade = (1 - rl * np.clip(dist, 0, 1.4) ** 1.6 / 1.4 ** 1.6).astype(np.float32)
@@ -460,18 +463,18 @@ def main():
             al = keyer.alpha(fr) * band
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
-            fg = fg * TINT                                    # tungsten: the set's colour on him too
+            fg = fg * tint                                    # tungsten: the set's colour on him too
             lum = fg.mean(axis=2, keepdims=True)
             fg = lum + (fg - lum) * float(look.get("sat", 0.85))
             if cine:                                          # filmic: deeper shadows, amber highlights, warm-brown lows
                 lum = fg.mean(axis=2, keepdims=True)
                 fg = 0.42 + (fg - 0.42) * (1 + 0.28 * cine)
-                fg = fg * (1 + cine * lum * (AMBER - 1)) + cine * (1 - lum) ** 2 * LOWS
+                fg = fg * (1 + cine * amb * lum * (AMBER - 1)) + cine * amb * (1 - lum) ** 2 * LOWS
                 fg = np.clip(fg, 0, 1)
             crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR) * 255
             crop = crop * shade[:sh, :, None]
             if kp is not None:
-                crop = crop * (1 + key * kp[:sh, :, None] * (WARM * 0.5 + 0.5))
+                crop = crop * (1 + key * kp[:sh, :, None] * (WARM * kw + (1 - kw)))
             ac = cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR)
             A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
             y0, y1 = max(0, dy), min(H, dy + sh)
