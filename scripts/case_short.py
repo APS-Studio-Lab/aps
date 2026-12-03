@@ -105,11 +105,12 @@ def room_match(fg, al, back, x0, cw, W, sh, dy, m, look):
     return apply
 
 
-def snap_end(src: Path, end: float, look_back: float = 0.15, look_ahead: float = 0.8) -> float:
+def snap_end(src: Path, end: float, look_back: float = 0.15, look_ahead: float = 0.3) -> float:
     """Transcripts end words early. Listen around the planned end and move it to the first moment of near-silence
-    (60 ms below a fifth of the speech level) after the word; with no pause, take the quietest point."""
+    (60 ms below a fifth of the speech level) just after the word. When the speaker runs straight into the next
+    word (no pause), cut at the quietest point close to the planned end, never inside the next word."""
     a = max(0.0, end - 1.2)
-    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-i", str(src), "-t", f"{1.2 + look_ahead:.3f}",
+    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-i", str(src), "-t", f"{1.2 + look_ahead + 0.1:.3f}",
                         "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True)
     x = np.frombuffer(p.stdout, np.int16).astype(np.float32)
     if len(x) < 1600:
@@ -119,14 +120,14 @@ def snap_end(src: Path, end: float, look_back: float = 0.15, look_ahead: float =
     t = a + np.arange(len(rms)) / 100
     speech = np.percentile(rms[t < end], 80)
     quiet = rms < speech * 0.2
-    lo = end - look_back
+    lo, hi = end - look_back, end + look_ahead
     for k in range(len(rms) - 6):
-        if t[k] >= lo and quiet[k:k + 6].all():
+        if lo <= t[k] <= hi and quiet[k:k + 6].all():
             print(f"loop end: {end:.2f}s -> {t[k] + 0.03:.2f}s (pause)", flush=True)
             return float(t[k] + 0.03)
-    w = (t >= end) & (t <= end + look_ahead)
+    w = (t >= end - 0.12) & (t <= end + 0.12)
     k = int(np.argmin(np.where(w, rms, np.inf)))
-    print(f"loop end: {end:.2f}s -> {t[k]:.2f}s (quietest point, no pause)", flush=True)
+    print(f"loop end: {end:.2f}s -> {t[k]:.2f}s (quietest point near the end, no pause)", flush=True)
     return float(t[k])
 
 
