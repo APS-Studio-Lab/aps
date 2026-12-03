@@ -36,12 +36,21 @@ class Keyer:
         self._k9 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
         self._k15 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
 
-    def alpha(self, frame: np.ndarray) -> np.ndarray:
+    def alpha(self, frame: np.ndarray, x0: int = 0, full_w: int | None = None) -> np.ndarray:
+        """frame may be a vertical column cut from the full frame (x0, full_w in the frame's own pixels):
+        the screen model is cut the same way so it stays aligned."""
         H, W = frame.shape[:2]
-        sw, shh = (960, 540) if W >= H else (540, 960)
+        FW = full_w or W
+        gw, gh = (960, 540) if FW >= H else (540, 960)
+        f = gh / H
+        sw, shh = max(1, int(round(W * f))), gh
         sm = cv2.resize(frame, (sw, shh), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
         b, g, r = sm[..., 0], sm[..., 1], sm[..., 2]
-        ratio = (g - np.maximum(r, b)) / self.screen_green
+        sx = int(round(x0 * gw / FW))
+        sg = self.screen_green[:, sx:sx + sw]
+        if sg.shape[1] != sw:
+            sg = cv2.resize(sg, (sw, shh), interpolation=cv2.INTER_LINEAR)
+        ratio = (g - np.maximum(r, b)) / sg
         a = 1 - _smoothstep(self.lo, self.hi, ratio)
         core = (a > 0.5).astype(np.uint8)
         n, lab, st, _ = cv2.connectedComponentsWithStats(core, 8)

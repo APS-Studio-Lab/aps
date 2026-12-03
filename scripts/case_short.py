@@ -35,7 +35,9 @@ def die(msg: str):
 
 
 # ---------------------------------------------------------------- source
-def _probe(src: Path):
+def _probe(src: Path, k: float = 1.0, crop=None):
+    """Decode size: the 1080x1920 (or 1920x1080) working frame times k. With k > 1 a 4K source keeps the detail
+    that the presenter's framing would otherwise upscale. crop=(w, x0) cuts the frame to his column after scaling."""
     pr = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                     "stream=color_transfer,width,height:stream_side_data=rotation", "-of", "json",
                                     str(src)], capture_output=True, text=True).stdout or "{}")
@@ -46,14 +48,19 @@ def _probe(src: Path):
     if rot in (90, 270):
         w, h = h, w
     fw, fh = (1080, 1920) if h > w else (1920, 1080)
-    vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + [f"fps={FPS}", f"scale={fw}:{fh}:flags=lanczos", "format=bgr24"])
+    k = min(k, min(w, h) / min(fw, fh))                      # never upscale the source itself
+    fw, fh = int(round(fw * k / 2)) * 2, int(round(fh * k / 2)) * 2
+    steps = [f"fps={FPS}", f"scale={fw}:{fh}:flags=lanczos"]
+    if crop:
+        steps.append(f"crop={crop[0]}:{fh}:{crop[1]}:0"); fw = crop[0]
+    vf = ",".join(([TONEMAP[tr]] if tr in TONEMAP else []) + steps + ["format=bgr24"])
     return fw, fh, vf
 
 
-def read_segment(src: Path, start: float, dur: float):
+def read_segment(src: Path, start: float, dur: float, k: float = 1.0, crop=None):
     """Frames at 30 fps, tone-mapped, at 1920x1080, or 1080x1920 for a portrait (9:16) source, streamed one at a
     time (a full short does not fit in memory). Yields (fw, fh) first."""
-    fw, fh, vf = _probe(src)
+    fw, fh, vf = _probe(src, k, crop)
     yield fw, fh
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
                           "-vf", vf, "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -67,41 +74,64 @@ def read_segment(src: Path, start: float, dur: float):
 
 
 def room_match(fg, al, back, x0, cw, W, sh, dy, m, look):
-    """Measure the set right around him (Lab mean, spread, colour) and the keyed presenter once, and return a fixed
-    transform that pulls his brightness, contrast, saturation and hue toward the room's light. He stays a little
-    brighter than the room (lift) so he still reads as the subject. Same transform on every frame: no flicker."""
-    lab = cv2.cvtColor(fg.astype(np.float32), cv2.COLOR_BGR2Lab).reshape(-1, 3)
-    w = (al > 0.9).reshape(-1)
-    P = lab[w]
-    P = P[P[:, 0] > np.percentile(P[:, 0], 60)]                     # his lit skin and face, not the black shirt
-    # the room: the plate band beside his head and shoulders, not under him
-    H = back.shape[0]
-    y0, y1 = max(0, dy + int(sh * 0.02)), min(H, dy + int(sh * 0.45))
+    """Pull his brightness, contrast, saturation and hue toward the room's light. The room is measured once (the
+    plate band beside his head and shoulders). He is measured continuously: the montage cuts between takes lit a
+    little differently, so at each cut (a jump in the picture) he is measured afresh over the take's first
+    frames, then held for the rest of the take (no flicker). He stays a little brighter than the room (lift) so he reads as the subject."""
+    Hb = back.shape[0]
+    y0, y1 = max(0, dy + int(sh * 0.02)), min(Hb, dy + int(sh * 0.45))
     band = cv2.cvtColor((back[y0:y1] / 255).astype(np.float32), cv2.COLOR_BGR2Lab).reshape(-1, 3)
     B = band[band[:, 0] > np.percentile(band[:, 0], 35)]          # lit surfaces, not the dark gaps
-    pL, pa, pb = P[:, 0].mean(), P[:, 1].mean(), P[:, 2].mean()
     bL, ba, bb = B[:, 0].mean(), B[:, 1].mean(), B[:, 2].mean()
+    bc = np.hypot(ba, bb)
     lift = float(look.get("lift", 6.0))
-    tL = pL + m * ((bL + lift) - pL)                                 # target mean brightness
-    cs = 1 - m * float(look.get("desat", 0.42))                     # saturation toward the room's
-    pc = np.hypot(P[:, 1], P[:, 2]).mean(); bc = np.hypot(B[:, 1], B[:, 2]).mean()
-    hue_b = np.arctan2(bb, ba); hue_p = np.arctan2(pb, pa)
-    rot = m * float(look.get("hue", 0.6)) * (hue_b - hue_p)         # turn pink toward the bulb's amber
-    cr, sr = np.cos(rot), np.sin(rot)
-    print(f"room match: him L{pL:.0f} a{pa:.0f} b{pb:.0f} -> room L{bL:.0f} a{ba:.0f} b{bb:.0f}; "
-          f"target L{tL:.0f}, sat x{cs:.2f}, hue {np.degrees(rot):+.0f} deg", flush=True)
+    state = {"s": None, "cuts": 0}
 
-    def apply(f):
+    def skin(f, a):
+        k = 6
+        fs = cv2.resize(f.astype(np.float32), None, fx=1 / k, fy=1 / k, interpolation=cv2.INTER_AREA)
+        As = cv2.resize(a, (fs.shape[1], fs.shape[0]), interpolation=cv2.INTER_AREA)
+        lab = cv2.cvtColor(fs, cv2.COLOR_BGR2Lab).reshape(-1, 3)
+        P = lab[(As > 0.9).reshape(-1)]
+        if len(P) < 200:
+            return None
+        P = P[P[:, 0] > np.percentile(P[:, 0], 60)]                 # his lit skin and face, not the black shirt
+        return np.array([P[:, 0].mean(), P[:, 1].mean(), P[:, 2].mean()], np.float32)
+
+    def apply(f, a):
+        # a take change is a jump in the picture, not a change of pose: compare tiny greyscale thumbnails
+        th = cv2.resize(cv2.cvtColor(f.astype(np.float32), cv2.COLOR_BGR2GRAY), (36, 64), interpolation=cv2.INTER_AREA)
+        prev = state.get("th"); state["th"] = th
+        s0 = state["s"]
+        if prev is not None and float(np.abs(th - prev).mean()) > 0.06:
+            state["cuts"] += 1; state["n"] = 0                       # a new take: measure it afresh
+        if state.get("n", 0) < 12:                                    # average the first 12 frames of each take, then hold
+            cur = skin(f, a)
+            if cur is not None:
+                nn = state.get("n", 0)
+                state["s"] = cur if nn == 0 or state["s"] is None else (state["s"] * nn + cur) / (nn + 1)
+                state["n"] = nn + 1
+        if state["s"] is None:
+            return f
+        pL, pa, pb = (float(v) for v in state["s"])
+        tL = pL + m * ((bL + lift) - pL)
+        cs = 1 - m * float(look.get("desat", 0.42))
+        rot = m * float(look.get("hue", 0.6)) * (np.arctan2(bb, ba) - np.arctan2(pb, pa))
+        cr, sr = np.cos(rot), np.sin(rot)
+        if s0 is None:
+            print(f"room match: him L{pL:.0f} a{pa:.0f} b{pb:.0f} -> room L{bL:.0f} a{ba:.0f} b{bb:.0f}; "
+                  f"target L{tL:.0f}, sat x{cs:.2f}, hue {np.degrees(rot):+.0f} deg (re-measured at every take)", flush=True)
         L = cv2.cvtColor(f.astype(np.float32), cv2.COLOR_BGR2Lab)
-        l, a, bch = L[..., 0], L[..., 1], L[..., 2]
+        l, a_, bch = L[..., 0], L[..., 1], L[..., 2]
         l2 = tL + (l - pL) * (1 - 0.18 * m)                         # a touch flatter, like the set
         hi = np.clip((l2 - 55) / 30, 0, 1)                           # roll off the hot scalp
         l2 = l2 - hi * hi * 12 * m
-        a2 = (a * cr - bch * sr) * cs; b2 = (a * sr + bch * cr) * cs
+        a2 = (a_ * cr - bch * sr) * cs; b2 = (a_ * sr + bch * cr) * cs
         lows = np.clip(1 - l2 / 30, 0, 1)                            # blacks take the room's brown, not neutral
         a2 = a2 + lows * m * ba * 0.5; b2 = b2 + lows * m * bb * 0.5
         out = cv2.cvtColor(np.dstack([np.clip(l2, 0, 100), a2, b2]).astype(np.float32), cv2.COLOR_Lab2BGR)
         return np.clip(out, 0, 1)
+    apply.state = state
     return apply
 
 
@@ -161,8 +191,8 @@ def cut_source(src: Path, start: float, end: float, cuts: list, work: Path):
     return out, 0.0, total
 
 
-def frame_at(src: Path, t: float) -> np.ndarray:
-    fw, fh, vf = _probe(src)
+def frame_at(src: Path, t: float, k: float = 1.0) -> np.ndarray:
+    fw, fh, vf = _probe(src, k)
     p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf,
                         "-f", "rawvideo", "-"], capture_output=True)
     if len(p.stdout) < fw * fh * 3:
@@ -268,11 +298,13 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
     ev["aspect"] = im.shape[1] / im.shape[0]
 
 
-def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.0):
+def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.0, only=None):
     page = br.browser.new_page(viewport={"width": W, "height": H})
     page.goto(html.as_uri())
     page.wait_for_timeout(1200)
     for i in range(n):
+        if only is not None and i not in only:      # stills: skip the frames nobody looks at
+            yield None; continue
         page.evaluate(f"window.render({t0 + i / FPS})")
         buf = page.screenshot(type="png", omit_background=transparent)
         yield cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_UNCHANGED)
@@ -494,7 +526,8 @@ def main():
     n = int(round(clip * FPS))
     print(f"{n} frames", flush=True)
     probe_t = [start + x for x in np.linspace(0.2, max(0.2, clip - 0.2), min(n, 12))]
-    probes = [frame_at(src, t) for t in probe_t]
+    K = float(spec.get("presenter", {}).get("src_res", 1.25))   # decode above 1080p so he is never upscaled
+    probes = [frame_at(src, t, K) for t in probe_t]
     fh, fw = probes[0].shape[:2]
     samples = np.stack([cv2.resize(f, (640, 360) if fw > fh else (360, 640), interpolation=cv2.INTER_AREA)
                         for f in probes])
@@ -525,7 +558,8 @@ def main():
     pl = spec.get("presenter", {})
     head_y = int(pl.get("head_y", 780))
     # at least big enough that his body runs off the bottom of the frame
-    scale = max(float(pl.get("scale", 1.25)), (H - head_y + 4) / (fh - cut - top))
+    kk = fh / 1920 if fh > fw else fh / 1080                    # how much bigger than the 1080p working frame
+    scale = max(float(pl.get("scale", 1.25)) / kk, (H - head_y + 4) / (fh - cut - top))
     print(f"presenter scale {scale:.3f}", flush=True)
     cw = min(fw, int(round(W / scale))); x0 = int(np.clip(cx - cw // 2, 0, fw - cw))
     sh = int(round(fh * scale)); dy = head_y - int(round(top * scale))
@@ -561,23 +595,26 @@ def main():
         for k, e in enumerate(spec.get("evidences") or ([spec["evidence"]] if spec.get("evidence") else [])):
             evidence(br, e, work, k)
         spec["objects"] = objects(work)
-        back = frames_of(br, page_for(spec, "back", work, dur), n, False, a.gfx_offset)
-        front = frames_of(br, page_for(spec, "front", work, dur), n, True, a.gfx_offset)
+        only = want if stills else None
+        back = frames_of(br, page_for(spec, "back", work, dur), n, False, a.gfx_offset, only)
+        front = frames_of(br, page_for(spec, "front", work, dur), n, True, a.gfx_offset, only)
         raw = work / "video.mp4"
         ff = None if stills else subprocess.Popen(
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
              "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", str(raw)],
             stdin=subprocess.PIPE)
-        src_frames = read_segment(src, start, clip); next(src_frames)
+        src_frames = read_segment(src, start, clip, K, (cw, x0)); next(src_frames)
+        x0_full, x0 = x0, 0
+        RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         for i in range(n):
             fr = next(src_frames, None)
             if fr is None:
                 n = i; break
-            b = next(back)[..., :3].astype(np.float32)
-            f = next(front)
+            b = next(back); f = next(front)
             if stills and i not in want:
                 continue
-            al = keyer.alpha(fr) * band
+            b = b[..., :3].astype(np.float32)
+            al = keyer.alpha(fr, x0_full, fw) * band
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
             fg = fg * tint                                    # tungsten: the set's colour on him too
@@ -591,12 +628,12 @@ def main():
             if match:                                         # sit him in the room's light: tone and colour from the set
                 if M is None:
                     M = room_match(fg, al, b, x0, cw, W, sh, dy, match, look)
-                fg = M(fg)
-            crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR) * 255
+                fg = M(fg, al)
+            crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=RS) * 255
             crop = crop * shade[:sh, :, None]
             if kp is not None:
                 crop = crop * (1 + key * kp[:sh, :, None] * (WARM * kw + (1 - kw)))
-            ac = cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=cv2.INTER_LINEAR)
+            ac = np.clip(cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=RS), 0, 1)
             A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
             y0, y1 = max(0, dy), min(H, dy + sh)
             A[y0:y1] = ac[y0 - dy:y1 - dy]; C[y0:y1] = crop[y0 - dy:y1 - dy]
@@ -627,6 +664,8 @@ def main():
             ff.stdin.close()
             if ff.wait():
                 die("encoding failed")
+    if M is not None:
+        print(f"room match: re-measured at {M.state['cuts']} take changes", flush=True)
     if stills:
         print("stills written"); return
 
@@ -642,7 +681,10 @@ def main():
                         "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
                         "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
                         f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
-                        "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                        "-map", "0:v", "-map", "[a]",
+                        # delivery encode: streams as it plays (faststart) at a bitrate players and YouTube expect
+                        "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-maxrate", "16M", "-bufsize", "32M",
+                        "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                         "-ac", "2", "-t", f"{n / FPS:.3f}", a.out], capture_output=True)
     if p.returncode:
         die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")

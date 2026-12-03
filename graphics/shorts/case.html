@@ -37,6 +37,8 @@ body.back{background:#0d0906}
 .srcline{position:absolute;left:5%;right:5%;bottom:3.5%;font:calc(var(--u)*20) Typewriter;opacity:.85}
 .strike{position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:#b0160e;transform-origin:right;transform:scaleX(0);opacity:.85}
 .stamp{mix-blend-mode:multiply;opacity:.86;font:calc(var(--u)*58)/1 Ruqaa;padding:calc(var(--u)*12) calc(var(--u)*26) calc(var(--u)*4);filter:url(#rough);color:#b0160e;border-color:#b0160e;background:rgba(176,22,14,.06)}
+.sk{position:absolute;transform:translate(-50%,-50%);text-align:center;line-height:1.15;white-space:nowrap}
+.sk.boxed{padding:calc(var(--u)*6) calc(var(--u)*14)}
 #sub{position:absolute;left:calc(var(--u)*40);right:calc(var(--u)*40);top:calc(var(--u)*1080);text-align:center;direction:rtl;
   font:900 calc(var(--u)*50)/1.25 Cairo;color:#fff;text-shadow:0 calc(var(--u)*3) calc(var(--u)*14) rgba(0,0,0,.95),0 0 calc(var(--u)*3) rgba(0,0,0,.9)}
 #sub b{color:#f3bf4e}
@@ -142,7 +144,84 @@ function buildCard(C, k) {
     }
     return { C, card, ticks: [...card.sheet.querySelectorAll("path")], lines: [...card.sheet.querySelectorAll(".line")] };
   }
-  const CARDS = (D.cards || (D.card ? [D.card] : [])).map(buildCard);
+  const CARDS = (D.cards || (D.card ? [D.card] : [])).filter((c) => c.kind !== "sketch").map(buildCard);
+  // sketches: the idea drawn in pen on a notepad page, not listed: a flow with arrows, a fork in the road,
+  // a mind map, a block breaking into pieces, a pencil bar chart. Nodes and lines appear as they are said.
+  function buildSketch(C, k) {
+    const W = Ux(C.w ?? 580), H = Ux(C.h ?? 440);
+    const safe = (D.layout || {}).safe_y || innerHeight;
+    const card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(8), y: Math.min(Ux(140), safe - H - Ux(20)),
+                                   rot: C.rot ?? 1.2, seed: 41 + k * 5, rough: .25, tint: .6 });
+    const nodes = {};
+    card.sheet.innerHTML = (C.title ? `<div class="rtl hand" style="position:absolute;right:${Ux(30)}px;top:${Ux(14)}px;font-size:${Ux(36)}px;transform:rotate(-1deg)">${digits(C.title)}</div>` : "") +
+      (C.nodes || []).map((n) => `<div class="hand sk${n.box ? " boxed" : ""}" data-id="${n.id}" style="left:${n.x * 100}%;top:${n.y * 100}%;font-size:${Ux(n.size ?? 34)}px;direction:rtl">${digits(n.text)}</div>`).join("") +
+      (C.bars || []).map((b, i) => `<div class="hand sk" data-bar="${i}" style="left:${(b.x + b.w / 2) * 100}%;top:${(C.base ?? .86) * 100 + 5}%;font-size:${Ux(b.size ?? 28)}px;direction:rtl">${digits(b.label || "")}</div>`).join("") +
+      `<svg class="draw" viewBox="0 0 ${W} ${H}"></svg>`;
+    card.sheet.querySelectorAll(".sk[data-id]").forEach((e) => (nodes[e.dataset.id] = e));
+    if (C.stamp) { card.stamp = el("div", "stamp", card.sheet, digits(C.stamp.text)); card.stamp.style.cssText += `left:${C.stamp.x ?? 8}%;top:${C.stamp.y ?? 62}%`; }
+    return { C, card, nodes, svg: card.sheet.querySelector("svg"), built: false, items: [] };
+  }
+  function sketchPaths(S) {               // laid out once fonts are in: lines start and stop at the words' edges
+    const { C, card, nodes, svg } = S, r = rng(77), W = card.sheet.clientWidth, H = card.sheet.clientHeight;
+    if (!W) return;
+    const box = (id) => { const e = nodes[id]; return { x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight }; };
+    const edgePt = (b, tx, ty, pad) => {     // where the line from the box centre toward (tx,ty) leaves the box
+      const dx = tx, dy = ty, hw = b.w / 2 + pad, hh = b.h / 2 + pad;
+      const s = Math.min(hw / Math.max(1e-3, Math.abs(dx)), hh / Math.max(1e-3, Math.abs(dy)));
+      return [dx * s, dy * s];
+    };
+    const wob = (x1, y1, x2, y2) => {         // a hand-drawn line: a slight bow
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, L = Math.hypot(x2 - x1, y2 - y1), b = (r() - .5) * L * .08;
+      return `M${x1} ${y1} Q${mx - (y2 - y1) / L * b} ${my + (x2 - x1) / L * b} ${x2} ${y2}`;
+    };
+    const add = (d, at, cls = "penink", sw = 4, dur = .45) => {
+      const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("d", d); p.setAttribute("class", cls); p.setAttribute("stroke-width", Ux(sw)); svg.appendChild(p);
+      S.items.push({ p, at, dur });
+    };
+    for (const n of C.nodes || []) if (n.box) {     // a pen box around the word
+      const b = box(n.id), x = b.x - b.w / 2, y = b.y - b.h / 2, j = () => (r() - .5) * Ux(5);
+      add(`M${x + j()} ${y + j()} L${x + b.w + j()} ${y + j()} L${x + b.w + j()} ${y + b.h + j()} L${x + j()} ${y + b.h + j()} Z`, n.at, "penink", 3, .4);
+    }
+    for (const e of C.edges || []) {
+      const a = box(e.from), b = box(e.to), dx = b.x - a.x, dy = b.y - a.y;
+      const [ax, ay] = edgePt(a, dx, dy, Ux(8)), [bx, by] = edgePt(b, -dx, -dy, Ux(10));
+      const x1 = a.x + ax, y1 = a.y + ay, x2 = b.x + bx, y2 = b.y + by, L = Math.hypot(x2 - x1, y2 - y1);
+      const ux = (x2 - x1) / L, uy = (y2 - y1) / L, hs = Ux(16);
+      let d = wob(x1, y1, x2, y2);
+      if (e.arrow !== false) d += ` M${x2 - ux * hs - uy * hs * .6} ${y2 - uy * hs + ux * hs * .6} L${x2} ${y2} L${x2 - ux * hs + uy * hs * .6} ${y2 - uy * hs - ux * hs * .6}`;
+      add(d, e.at, e.red ? "pencil" : "penink", e.red ? 5 : 3.5, .45);
+      if (e.cut_at != null) {               // a broken link: two red slashes across the middle
+        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, c = Ux(18);
+        add(`M${mx - c} ${my - c} L${mx + c} ${my + c} M${mx + c * .4 - c} ${my - c - c * .4} L${mx + c * .4 + c} ${my + c - c * .4}`, e.cut_at, "pencil", 6, .25);
+      }
+    }
+    for (const m of C.marks || []) {
+      const b = box(m.node);
+      if (m.type === "cross") add(`M${b.x - b.w / 2 - Ux(6)} ${b.y + Ux(2)} L${b.x + b.w / 2 + Ux(6)} ${b.y - Ux(4)}`, m.at, "pencil", 6, .3);
+      else if (m.type === "circle") {
+        const rx = b.w / 2 + Ux(20), ry = b.h / 2 + Ux(14);
+        add(`M${b.x + rx} ${b.y} A${rx} ${ry} 0 1 1 ${b.x + rx - Ux(4)} ${b.y - Ux(10)}`, m.at, "pencil", 5, .5);
+      } else if (m.type === "tick") {
+        const x = b.x - b.w / 2 - Ux(40), y = b.y;
+        add(`M${x} ${y} l${Ux(12)} ${Ux(13)} l${Ux(28)} ${-Ux(32)}`, m.at, "pencil", 5, .28);
+      }
+    }
+    const base = (C.base ?? .86) * H;
+    (C.bars || []).forEach((bb, i) => {       // pencil bars on a base line, the part that matters shaded in red
+      const x = bb.x * W, w = bb.w * W, h = bb.h * (base - Ux(70)), y = base - h;
+      add(`${wob(x, base, x + Ux(3), y)} ${wob(x + Ux(3), y, x + w, y + Ux(2)).replace("M", "L")} ${wob(x + w, y + Ux(2), x + w - Ux(2), base).replace("M", "L")}`, bb.at, "penink", 3.5, .5);
+      if (bb.fill) {
+        const fy = base - h * bb.fill; let d = "";
+        for (let yy = base - Ux(8); yy > fy; yy -= Ux(12)) d += `M${x + Ux(4)} ${yy} L${x + w - Ux(4)} ${yy - Ux(8)} `;
+        add(d + `M${x} ${fy} L${x + w} ${fy}`, bb.fill_at ?? bb.at + .5, "pencil", 3, .5);
+      }
+    });
+    if (C.bars) add(`M${Ux(30)} ${base} L${W - Ux(30)} ${base + Ux(3)}`, Math.min(...C.bars.map((b) => b.at)) - .1, "penink", 3, .4);
+    S.built = true;
+  }
+  const SKETCHES = (D.cards || []).filter((c) => c.kind === "sketch").map(buildSketch);
+
   // the real pages, printed on newsprint
   function buildEv(E, k) {
     let ev = null, hl = null, st = null;
@@ -210,6 +289,19 @@ function buildCard(C, k) {
       });
       if (card.stamp) { keepIn(card.stamp, card.sheet); thump(card.stamp, t, C.stamp.at, -8); }
       (card.strikes || []).forEach((k) => (k.el.style.transform = `scaleX(${eOut(seg(t, k.at, k.at + .3))})`));
+    }
+    for (const S of SKETCHES) {
+      if (!S.built) sketchPaths(S);
+      const { C, card, nodes } = S;
+      placeSheet(card, t, C.at, { from: [0.4, -0.35], dur: .7, startRot: 10 });
+      gone(card.holder, C.at, C.until);
+      for (const n of C.nodes || []) {
+        const e = nodes[n.id], w = seg(t, n.at - .3, n.at + .15);
+        e.style.opacity = t < n.at - .3 ? 0 : 1; e.style.clipPath = `inset(0 0 0 ${(1 - w) * 100}%)`;
+      }
+      card.sheet.querySelectorAll(".sk[data-bar]").forEach((e) => { const b = C.bars[+e.dataset.bar]; e.style.opacity = seg(t, b.at, b.at + .3); });
+      for (const it of S.items) drawPath(it.p, t, it.at, it.dur);
+      if (card.stamp) { keepIn(card.stamp, card.sheet); thump(card.stamp, t, C.stamp.at, -8); }
     }
     for (const { E, ev, hl, st } of EVS) {
       placeSheet(ev, t, E.at, { from: [-0.25, -0.6], dur: .8, startRot: -12 });
