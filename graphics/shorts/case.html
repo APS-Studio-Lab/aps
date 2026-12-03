@@ -10,9 +10,10 @@
 html,body{background:transparent}
 body.back{background:#0d0906}
 #big,.big2{position:absolute;left:0;right:0;text-align:center;white-space:nowrap;direction:rtl;
-  font:900 calc(var(--u)*var(--bigsize,170))/1 Cairo;color:#e9dcc0;letter-spacing:calc(var(--u)*-1);
-  background:linear-gradient(180deg,#fff2d6 0%,#d8b36a 55%,#8a6a35 100%);-webkit-background-clip:text;background-clip:text;
-  -webkit-text-fill-color:transparent;filter:url(#oldink) drop-shadow(0 0 calc(var(--u)*18) rgba(255,190,90,.35))}
+  font:900 calc(var(--u)*var(--bigsize,170))/1 Cairo;letter-spacing:calc(var(--u)*-1);
+  /* readable but not solid: a crisp warm outline, a thin see-through fill, and a dark halo that lifts it off the shelves */
+  color:rgba(240,214,160,.40);-webkit-text-stroke:calc(var(--u)*3) rgba(250,232,196,.95);paint-order:stroke fill;
+  text-shadow:0 0 calc(var(--u)*30) rgba(0,0,0,.75),0 0 calc(var(--u)*60) rgba(0,0,0,.55),0 0 calc(var(--u)*22) rgba(255,180,80,.28)}
 #big b,.big2 b{font-weight:900}
 /* front */
 #file{position:absolute;top:calc(var(--u)*44);left:calc(var(--u)*40);font:calc(var(--u)*19)/1.3 Typewriter;
@@ -35,7 +36,7 @@ body.back{background:#0d0906}
   filter:grayscale(1) contrast(1.2) brightness(1.04) sepia(.28);mix-blend-mode:multiply}
 .srcline{position:absolute;left:5%;right:5%;bottom:3.5%;font:calc(var(--u)*20) Typewriter;opacity:.85}
 .strike{position:absolute;left:-2%;right:-2%;top:52%;height:.12em;background:#b0160e;transform-origin:right;transform:scaleX(0);opacity:.85}
-.stamp{font:calc(var(--u)*58)/1 Ruqaa;padding:calc(var(--u)*12) calc(var(--u)*26) calc(var(--u)*4);filter:url(#rough);color:#b0160e;border-color:#b0160e;background:rgba(176,22,14,.06)}
+.stamp{mix-blend-mode:multiply;opacity:.86;font:calc(var(--u)*58)/1 Ruqaa;padding:calc(var(--u)*12) calc(var(--u)*26) calc(var(--u)*4);filter:url(#rough);color:#b0160e;border-color:#b0160e;background:rgba(176,22,14,.06)}
 #sub{position:absolute;left:calc(var(--u)*40);right:calc(var(--u)*40);top:calc(var(--u)*1080);text-align:center;direction:rtl;
   font:900 calc(var(--u)*50)/1.25 Cairo;color:#fff;text-shadow:0 calc(var(--u)*3) calc(var(--u)*14) rgba(0,0,0,.95),0 0 calc(var(--u)*3) rgba(0,0,0,.9)}
 #sub b{color:#f3bf4e}
@@ -156,7 +157,7 @@ function buildCard(C, k) {
       const [x, y, w, h] = E.hl; hl = el("div", "hl", ev.sheet);
       hl.style.cssText += `left:${4 + x * 92}%;top:calc(4% + ${y} * ${W * 0.92}px);width:${w * 92}%;height:${h * W * 0.92}px`;
     }
-    if (E.stamp) { st = el("div", "stamp", ev.sheet, digits(E.stamp.text)); st.style.cssText += `left:${E.stamp.x ?? 8}%;top:${E.stamp.y ?? 22}%`; }
+    if (E.stamp) { st = el("div", "stamp", ev.sheet, digits(E.stamp.text)); st.style.cssText += "mix-blend-mode:normal;opacity:1;background:rgba(243,233,211,.94);box-shadow:0 0 0 calc(var(--u)*6) rgba(243,233,211,.94)"; st.style.cssText += `left:${E.stamp.x ?? 8}%;top:${E.stamp.y ?? 22}%`; }
     return { E, ev, hl, st };
   }
   const EVS = (D.evidences || (D.evidence ? [D.evidence] : [])).map(buildEv);
