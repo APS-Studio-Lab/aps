@@ -153,7 +153,7 @@ function buildCard(C, k) {
     const card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(8), y: Math.min(Ux(140), safe - H - Ux(20)),
                                    rot: C.rot ?? 1.2, seed: 41 + k * 5, rough: .25, tint: .6 });
     const nodes = {};
-    card.sheet.innerHTML = (C.title ? `<div class="rtl hand" style="position:absolute;right:${Ux(30)}px;top:${Ux(14)}px;font-size:${Ux(36)}px;transform:rotate(-1deg)">${digits(C.title)}</div>` : "") +
+    card.sheet.innerHTML = (C.title ? `<div class="rtl hand" style="position:absolute;left:${Ux(30)}px;top:${Ux(14)}px;font-size:${Ux(36)}px;transform:rotate(-1deg)">${digits(C.title)}</div>` : "") +
       (C.nodes || []).map((n) => `<div class="hand sk${n.box ? " boxed" : ""}" data-id="${n.id}" style="left:${n.x * 100}%;top:${n.y * 100}%;font-size:${Ux(n.size ?? 34)}px;direction:rtl">${digits(n.text)}</div>`).join("") +
       (C.bars || []).map((b, i) => `<div class="hand sk" data-bar="${i}" style="left:${(b.x + b.w / 2) * 100}%;top:${(C.base ?? .86) * 100 + 5}%;font-size:${Ux(b.size ?? 28)}px;direction:rtl">${digits(b.label || "")}</div>`).join("") +
       `<svg class="draw" viewBox="0 0 ${W} ${H}"></svg>`;
