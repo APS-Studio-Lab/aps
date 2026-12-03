@@ -114,13 +114,20 @@ def room_match(fg, al, back, x0, cw, W, sh, dy, m, look):
         if state["s"] is None:
             return f
         pL, pa, pb = (float(v) for v in state["s"])
-        tL = pL + m * ((bL + lift) - pL)
-        cs = 1 - m * float(look.get("desat", 0.42))
-        rot = m * float(look.get("hue", 0.6)) * (np.arctan2(bb, ba) - np.arctan2(pb, pa))
+        T = look.get("target")
+        if T:   # a benchmark look (his skin as approved in an earlier short): close the gap from this footage to it
+            tL = float(T["L"])
+            cs = float(np.hypot(T["a"], T["b"]) / max(1e-3, np.hypot(pa, pb)))
+            rot = float(np.arctan2(T["b"], T["a"]) - np.arctan2(pb, pa))
+        else:   # no benchmark: pull toward the room's own light
+            tL = pL + m * ((bL + lift) - pL)
+            cs = 1 - m * float(look.get("desat", 0.42))
+            rot = m * float(look.get("hue", 0.6)) * (np.arctan2(bb, ba) - np.arctan2(pb, pa))
         cr, sr = np.cos(rot), np.sin(rot)
         if s0 is None:
-            print(f"room match: him L{pL:.0f} a{pa:.0f} b{pb:.0f} -> room L{bL:.0f} a{ba:.0f} b{bb:.0f}; "
-                  f"target L{tL:.0f}, sat x{cs:.2f}, hue {np.degrees(rot):+.0f} deg (re-measured at every take)", flush=True)
+            print(f"room match: him L{pL:.0f} a{pa:.0f} b{pb:.0f} -> " + (f"benchmark L{tL:.0f} a{T['a']:.1f} b{T['b']:.1f}" if T else
+                  f"room L{bL:.0f} a{ba:.0f} b{bb:.0f}; target L{tL:.0f}") +
+                  f", sat x{cs:.2f}, hue {np.degrees(rot):+.0f} deg (measured per take)", flush=True)
         L = cv2.cvtColor(f.astype(np.float32), cv2.COLOR_BGR2Lab)
         l, a_, bch = L[..., 0], L[..., 1], L[..., 2]
         l2 = tL + (l - pL) * (1 - 0.18 * m)                         # a touch flatter, like the set
