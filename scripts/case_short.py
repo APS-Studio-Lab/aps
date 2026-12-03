@@ -457,9 +457,12 @@ def sound_bed(spec: dict, dur: float, out: Path) -> None:
         if c.get("clock"):
             a, b = c["clock"]
             ev += [(x, "tick", .32) for x in np.arange(a, b, 0.5)]
-        for l in c["lines"]:
+        for l in c.get("lines", []):
             ev += [(l["at"] - .25 + k * .07, "type", .35) for k in range(3)]
             ev.append((l["at"] + .05, "pencil", .45))
+        # sketches: the pen on each word, line and mark as it is drawn
+        ev += [(x["at"], "pencil", .4) for x in c.get("nodes", []) + c.get("edges", []) + c.get("marks", []) + c.get("bars", [])]
+        ev += [(x["cut_at"], "pencil", .45) for x in c.get("edges", []) if x.get("cut_at") is not None]
         if c.get("stamp"):
             ev.append((c["stamp"]["at"], "stamp", .7))
         for sk in c.get("strike", []):
