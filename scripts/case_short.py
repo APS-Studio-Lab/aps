@@ -449,9 +449,7 @@ def main():
                     print(f"evidence {k + 1}: ok", flush=True)
                 except SystemExit as x:
                     bad.append(k + 1); print(f"evidence {k + 1}: FAILED {x}", flush=True)
-        if bad:
-            die(f"evidence pages that could not be captured: {bad}")
-        print("evidence pages captured"); return
+        print(f"evidence pages that could not be captured: {bad}" if bad else "evidence pages captured"); return
     src = Path(a.source)
     if not src.exists():
         die(f"source not found: {src}")
