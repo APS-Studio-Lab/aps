@@ -66,6 +66,36 @@ def read_segment(src: Path, start: float, dur: float):
     p.stdout.close(); p.wait()
 
 
+def cut_source(src: Path, start: float, end: float, cuts: list, work: Path):
+    """The source with the dropped ranges removed (picture and sound together), as one intermediate file.
+    Each join gets a 12 ms audio fade so it never clicks."""
+    keep, t = [], start
+    for a, b in sorted(cuts):
+        if a > t:
+            keep.append((t, min(a, end)))
+        t = max(t, b)
+    if t < end:
+        keep.append((t, end))
+    if not keep:
+        die("cuts remove the whole short")
+    parts = []
+    for k, (a, b) in enumerate(keep):
+        d = b - a
+        parts.append(f"[0:v]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS[v{k}];"
+                     f"[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,"
+                     f"afade=t=in:d=0.012,afade=t=out:st={max(0, d - 0.012):.3f}:d=0.012[a{k}]")
+    cat = "".join(f"[v{k}][a{k}]" for k in range(len(keep))) + f"concat=n={len(keep)}:v=1:a=1[v][a]"
+    out = work / "cut_source.mp4"
+    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-filter_complex", ";".join(parts) + ";" + cat,
+                        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "fast", "-crf", "12",
+                        "-pix_fmt", "yuv420p10le", "-c:a", "aac", "-b:a", "256k", str(out)], capture_output=True, text=True)
+    if p.returncode:
+        die(f"could not cut the source: {p.stderr[-400:]}")
+    total = sum(b - a for a, b in keep)
+    print(f"source cut: {len(keep)} parts, {total:.2f}s", flush=True)
+    return out, 0.0, total
+
+
 def frame_at(src: Path, t: float) -> np.ndarray:
     fw, fh, vf = _probe(src)
     p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(src), "-frames:v", "1", "-vf", vf,
@@ -373,6 +403,8 @@ def main():
     work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     start, end = float(spec["start"]), float(spec["end"])
+    if spec.get("cuts"):          # [[a, b], ...] source seconds to drop; every other time in the spec is output time
+        src, start, end = cut_source(src, start, end, spec["cuts"], work)
     dur = end - start
     clip = a.preview or dur
     n = int(round(clip * FPS))
