@@ -170,7 +170,8 @@ def _pdf_page(pdf: Path, needle: str) -> int:
                              capture_output=True, text=True).stdout
         if want in " ".join(_norm_words(txt)):
             return pg
-    return 1
+    from studio_post.util import StageError
+    raise StageError(f"evidence: «{needle}» is on none of the {n} pages of {pdf.name} (a page break may split it)")
 
 
 def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
