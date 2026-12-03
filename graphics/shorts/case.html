@@ -164,11 +164,11 @@ function buildCard(C, k) {
   // scraps, some with a pencil cross
   function buildScrap(Sp, k) {
     let scrap = null, cross = [];
-    const W = Ux(360), H = O.scrap ? W / O.scrap.aspect : Ux(120);
+    const W = Ux(Sp.w ?? 360), H = O.scrap && !Sp.h ? W / O.scrap.aspect : Ux(Sp.h ?? 120);
     const sy = Math.min(Ux(Sp.y ?? 545), ((D.layout || {}).safe_y || innerHeight) - H - Ux(10));
-    scrap = makeSheet(stage, { w: W, h: H, x: Ux(Sp.x ?? 40), y: sy, rot: 4, seed: 12 + k * 3, rough: .8 });
+    scrap = makeSheet(stage, { w: W, h: H, x: Ux(Sp.x ?? 40), y: sy, rot: Sp.rot ?? 4, seed: 12 + k * 3, rough: .8 });
     if (O.scrap) photo(scrap.sheet, O.scrap);
-    scrap.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;inset:0;display:grid;place-items:center;font-size:${Ux(44)}px;transform:rotate(-2deg)">${Sp.text}</div>
+    scrap.sheet.innerHTML = `<div class="rtl hand" style="position:absolute;inset:0;display:grid;place-items:center;text-align:center;line-height:1.15;font-size:${Ux(Sp.size ?? 44)}px;transform:rotate(-2deg)">${digits(Sp.text)}</div>
       ${Sp.cross_at != null ? `<svg class="draw" viewBox="0 0 ${W} ${H}"><path class="pencil" stroke-width="${Ux(6)}" d="M${Ux(30)} ${Ux(20)} L${W - Ux(30)} ${H - Ux(22)}"/>
       <path class="pencil" stroke-width="${Ux(6)}" d="M${W - Ux(34)} ${Ux(18)} L${Ux(34)} ${H - Ux(20)}"/></svg>` : ""}`;
     cross = [...scrap.sheet.querySelectorAll("path")];
