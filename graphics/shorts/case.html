@@ -148,9 +148,10 @@ function buildCard(C, k) {
   // sketches: the idea drawn in pen on a notepad page, not listed: a flow with arrows, a fork in the road,
   // a mind map, a block breaking into pieces, a pencil bar chart. Nodes and lines appear as they are said.
   function buildSketch(C, k) {
-    const W = Ux(C.w ?? 580), H = Ux(C.h ?? 440);
+    // the page stays left of the hanging case tag (tag: 170 wide, 50 from the right edge), so nothing hides under it
+    const W = Ux(C.w ?? 530), H = Ux(C.h ?? 440);
     const safe = (D.layout || {}).safe_y || innerHeight;
-    const card = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(8), y: Math.min(Ux(140), safe - H - Ux(20)),
+    const card = makeSheet(stage, { w: W, h: H, x: Ux(22), y: Math.min(Ux(140), safe - H - Ux(20)),
                                    rot: C.rot ?? 1.2, seed: 41 + k * 5, rough: .25, tint: .6 });
     const nodes = {};
     card.sheet.innerHTML = (C.title ? `<div class="rtl hand" style="position:absolute;left:${Ux(30)}px;top:${Ux(14)}px;font-size:${Ux(36)}px;transform:rotate(-1deg)">${digits(C.title)}</div>` : "") +
