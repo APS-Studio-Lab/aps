@@ -261,12 +261,15 @@ def capture_pdf(data: dict, work: Path, tag: str) -> None:
         words = [(float(a), float(b), float(c), float(d), w) for a, b, c, d, w in
                  re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>',
                             bb.read_text(encoding="utf-8", errors="ignore"))]
-        toks = [(_norm_words(w[4]) or [""])[0] for w in words]
+        toks, owner = [], []   # a PDF word like "4,685.7" normalises to several tokens; keep each token's word
+        for i, w in enumerate(words):
+            for t in (_norm_words(w[4]) or [""]):
+                toks.append(t); owner.append(i)
         want = _norm_words(data["hl_text"])
         hit = next((i for i in range(len(toks) - len(want) + 1) if toks[i:i + len(want)] == want), None)
         if hit is None:
             raise StageError(f"evidence: the line to highlight is not on page {page} of the PDF")
-        ws = words[hit:hit + len(want)]
+        ws = words[owner[hit]:owner[hit + len(want) - 1] + 1]
         sc = dpi / 72
         x0, y0 = min(w[0] for w in ws) * sc, min(w[1] for w in ws) * sc
         x1, y1 = max(w[2] for w in ws) * sc, max(w[3] for w in ws) * sc
