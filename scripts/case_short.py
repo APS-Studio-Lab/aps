@@ -105,6 +105,31 @@ def room_match(fg, al, back, x0, cw, W, sh, dy, m, look):
     return apply
 
 
+def snap_end(src: Path, end: float, look_back: float = 0.15, look_ahead: float = 0.8) -> float:
+    """Transcripts end words early. Listen around the planned end and move it to the first moment of near-silence
+    (60 ms below a fifth of the speech level) after the word; with no pause, take the quietest point."""
+    a = max(0.0, end - 1.2)
+    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.3f}", "-i", str(src), "-t", f"{1.2 + look_ahead:.3f}",
+                        "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True)
+    x = np.frombuffer(p.stdout, np.int16).astype(np.float32)
+    if len(x) < 1600:
+        return end
+    hop = 160
+    rms = np.sqrt(np.convolve(x ** 2, np.ones(hop * 3) / (hop * 3), "same")[::hop])  # 10 ms steps, 30 ms window
+    t = a + np.arange(len(rms)) / 100
+    speech = np.percentile(rms[t < end], 80)
+    quiet = rms < speech * 0.2
+    lo = end - look_back
+    for k in range(len(rms) - 6):
+        if t[k] >= lo and quiet[k:k + 6].all():
+            print(f"loop end: {end:.2f}s -> {t[k] + 0.03:.2f}s (pause)", flush=True)
+            return float(t[k] + 0.03)
+    w = (t >= end) & (t <= end + look_ahead)
+    k = int(np.argmin(np.where(w, rms, np.inf)))
+    print(f"loop end: {end:.2f}s -> {t[k]:.2f}s (quietest point, no pause)", flush=True)
+    return float(t[k])
+
+
 def cut_source(src: Path, start: float, end: float, cuts: list, work: Path):
     """The source with the dropped ranges removed (picture and sound together), as one intermediate file.
     Each join gets a 12 ms audio fade so it never clicks."""
@@ -459,6 +484,8 @@ def main():
     work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     start, end = float(spec["start"]), float(spec["end"])
+    if spec.get("loop"):          # end in the first real pause after the last word, never inside it
+        end = snap_end(src, end)
     if spec.get("cuts"):          # [[a, b], ...] source seconds to drop; every other time in the spec is output time
         src, start, end = cut_source(src, start, end, spec["cuts"], work)
     dur = end - start
