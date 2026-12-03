@@ -11,13 +11,17 @@ on:
         description: "Only capture the evidence pages (no video)"
         type: boolean
         default: false
+      lane:
+        description: "Render lane: jobs in different lanes run at the same time (one at a time within a lane)"
+        required: false
+        default: "a"
       stills:
         description: "Only write still frames at these seconds (comma list), to check the look before a full render"
         required: false
         default: ""
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
-concurrency: { group: "case-short-${{ inputs.evidence_only }}-${{ inputs.stills != '' }}", cancel-in-progress: false }
+concurrency: { group: "case-short-${{ inputs.evidence_only }}-${{ inputs.stills != '' }}-${{ inputs.lane }}", cancel-in-progress: false }
 jobs:
   render:
     runs-on: ubuntu-24.04
