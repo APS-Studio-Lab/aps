@@ -629,7 +629,7 @@ def main():
         soften = float(os.environ.get("SOFTEN") or pl.get("soften", 0.0))
         # "episode" look: the same colour work as the episode renderer (skin target, lamp relight, soft set,
         # film finish), so shorts and episodes read as one photographed world
-        ep = (os.environ.get("LOOK") or look.get("mode", "")) == "episode"
+        ep = (os.environ.get("LOOK") or look.get("mode", "episode")) == "episode"
         if ep:
             fin = Finisher(W, H)
             dim = float(look.get("set_dim", 0.55)); bgb = float(look.get("set_blur", 3.0))
