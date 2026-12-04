@@ -72,9 +72,14 @@ jobs:
             ffmpeg -v error -y -i in.media -vn -ac 1 -ar 24000 -c:a libopus -b:a 24k "out/$O/audio.ogg"
             T=""
           fi
+          if [[ "$O" == full_* ]]; then ffprobe -v error -select_streams v:0 -show_entries stream=width,height,codec_name,pix_fmt,color_transfer,bit_rate,r_frame_rate -of default=nw=1 in.media > "out/$O/probe.txt"; fi
           IFS=',' read -ra TS <<< "$T"
           for t in "${TS[@]}"; do
-            ffmpeg -v error -y -ss "$t" -i in.media -frames:v 1 -vf scale=640:-2 -q:v 3 "out/$O/f_${t}.jpg"
+            if [[ "$O" == full_* ]]; then  # full resolution, for sharpness checks
+              ffmpeg -v error -y -ss "$t" -i in.media -frames:v 1 -q:v 1 "out/$O/f_${t}.jpg"
+            else
+              ffmpeg -v error -y -ss "$t" -i in.media -frames:v 1 -vf scale=640:-2 -q:v 3 "out/$O/f_${t}.jpg"
+            fi
           done
           rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/_frames" -q
           echo done
