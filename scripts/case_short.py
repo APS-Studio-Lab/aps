@@ -23,6 +23,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from studio_post.ingest import TONEMAP  # noqa: E402
 from studio_post.keyer import Keyer, despill, grade  # noqa: E402
+from studio_post.look import Finisher, relight  # noqa: E402
 from studio_post.util import FPS, REPO, Browser  # noqa: E402
 
 W, H = 1080, 1920
@@ -625,6 +626,20 @@ def main():
         RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         ech = int(pl.get("edge_choke", 2))
         soften = float(os.environ.get("SOFTEN") or pl.get("soften", 0.0))
+        # "episode" look: the same colour work as the episode renderer (skin target, lamp relight, soft set,
+        # film finish), so shorts and episodes read as one photographed world
+        ep = (os.environ.get("LOOK") or look.get("mode", "")) == "episode"
+        if ep:
+            fin = Finisher(W, H)
+            dim = float(look.get("set_dim", 0.55)); bgb = float(look.get("set_blur", 3.0))
+            wrap, rim, glow = 0.08, 0.35, 0.45
+            hw = []
+            for r in range(top, min(fh, top + int(0.12 * fh))):
+                xs_ = np.nonzero(acc[r] > 0.5)[0]
+                if len(xs_): hw.append(xs_[-1] - xs_[0])
+            fwf = float(np.percentile(hw, 90)) if hw else 0.08 * fh
+            rcx, rcy = float(cx - x0_full), float(top + 0.75 * fwf)
+            skin_g = None
         EK = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ech + 1, 2 * ech + 1)) if ech else None
         for i in range(n):
             fr = next(src_frames, None)
@@ -634,31 +649,53 @@ def main():
             if stills and i not in want:
                 continue
             b = b[..., :3].astype(np.float32)
+            if ep:
+                b = cv2.GaussianBlur(b, (0, 0), bgb) * dim
             al = keyer.alpha(fr, x0_full, fw) * band
             if ech:  # eat the phone's dark sharpening halo around the head and shoulders
                 al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
-            fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
+            if ep:
+                fg = despill(fr.astype(np.float32) / 255)
+                if skin_g is None or i % 15 == 0:   # every take lands on the same bright, warm skin
+                    y0_, y1_ = int(rcy - 0.35 * fwf), int(rcy + 0.35 * fwf)
+                    x0_, x1_ = int(rcx - 0.28 * fwf), int(rcx + 0.28 * fwf)
+                    pa = al[max(0, y0_):y1_, max(0, x0_):x1_] > 0.6
+                    px = fg[max(0, y0_):y1_, max(0, x0_):x1_][pa]
+                    if len(px) > 200:
+                        bb_, gg_, rr_ = np.median(px, 0)
+                        yy_ = 0.0722 * bb_ + 0.7152 * gg_ + 0.2126 * rr_
+                        kq = np.clip(0.47 / max(yy_, 1e-3), 0.7, 1.6)
+                        vec = np.array([np.clip(0.85 / (bb_ / gg_), 0.85, 1.15), 1.0, np.clip(1.45 / (rr_ / gg_), 0.85, 1.15)], np.float32) * kq
+                        g_new = 1 + 0.7 * (vec - 1)
+                        skin_g = g_new if skin_g is None else 0.8 * skin_g + 0.2 * g_new
+                if skin_g is not None:
+                    fg = fg * skin_g
+                fg = np.clip(relight(np.clip(fg, 0, 1), al, rcx, rcy, fwf, "left"), 0, 1)
+            else:
+                fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             if soften:  # a diffusion-filter look, like a soft front light: smooths the phone's crunchy sharpening
                 sm = cv2.ximgproc.guidedFilter(fg, fg, 5, 2e-3)
                 fg = fg + soften * (sm - fg)
                 lum0 = fg.mean(axis=2, keepdims=True)
                 fg = np.clip(fg + 0.10 * soften * (1 - lum0) ** 3, 0, 1)   # open the shadows under the eyes a little
-            fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
-            fg = fg * tint                                    # tungsten: the set's colour on him too
-            lum = fg.mean(axis=2, keepdims=True)
-            fg = lum + (fg - lum) * float(look.get("sat", 0.85))
-            if cine:                                          # filmic: deeper shadows, amber highlights, warm-brown lows
+            if not ep:
+                fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
+                fg = fg * tint                                    # tungsten: the set's colour on him too
                 lum = fg.mean(axis=2, keepdims=True)
-                fg = 0.42 + (fg - 0.42) * (1 + 0.28 * cine)
-                fg = fg * (1 + cine * amb * lum * (AMBER - 1)) + cine * amb * (1 - lum) ** 2 * LOWS
-                fg = np.clip(fg, 0, 1)
-            if match:                                         # sit him in the room's light: tone and colour from the set
-                if M is None:
-                    M = room_match(fg, al, b, x0, cw, W, sh, dy, match, look)
-                fg = M(fg, al)
+                fg = lum + (fg - lum) * float(look.get("sat", 0.85))
+                if cine:                                          # filmic: deeper shadows, amber highlights, warm-brown lows
+                    lum = fg.mean(axis=2, keepdims=True)
+                    fg = 0.42 + (fg - 0.42) * (1 + 0.28 * cine)
+                    fg = fg * (1 + cine * amb * lum * (AMBER - 1)) + cine * amb * (1 - lum) ** 2 * LOWS
+                    fg = np.clip(fg, 0, 1)
+                if match:                                         # sit him in the room's light: tone and colour from the set
+                    if M is None:
+                        M = room_match(fg, al, b, x0, cw, W, sh, dy, match, look)
+                    fg = M(fg, al)
             crop = cv2.resize(fg[:, x0:x0 + cw], (W, sh), interpolation=RS) * 255
-            crop = crop * shade[:sh, :, None]
-            if kp is not None:
+            if not ep:
+                crop = crop * shade[:sh, :, None]
+            if kp is not None and not ep:
                 crop = crop * (1 + key * kp[:sh, :, None] * (WARM * kw + (1 - kw)))
             ac = np.clip(cv2.resize(al[:, x0:x0 + cw], (W, sh), interpolation=RS), 0, 1)
             A = np.zeros((H, W), np.float32); C = np.zeros((H, W, 3), np.float32)
@@ -678,10 +715,12 @@ def main():
             o = b * (1 - A[..., None]) + C * A[..., None]
             z = punch_at(i / FPS + a.gfx_offset, spec.get("punches", []))
             o = zoom(o, z, *face)
+            if ep:
+                o = fin.apply(o / 255, i) * 255
             fa = f[..., 3:4].astype(np.float32) / 255
             o = o * (1 - fa) + f[..., :3].astype(np.float32) * fa
             Az = zoom(A[..., None].repeat(3, 2), z, *face)[..., 0] if z > 1.0005 else A
-            o = np.clip(finish(o, i, vig, Az, float(os.environ.get("GRAIN") or spec.get("grain", 7.0))), 0, 255).astype(np.uint8)
+            o = np.clip(o if ep else finish(o, i, vig, Az, float(os.environ.get("GRAIN") or spec.get("grain", 7.0))), 0, 255).astype(np.uint8)
             if stills:
                 cv2.imwrite(str(work / f"still_{(i / FPS + a.gfx_offset):05.2f}.jpg"), o)
             else:
