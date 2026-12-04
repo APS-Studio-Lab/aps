@@ -368,7 +368,7 @@ def objects(work: Path) -> dict:
 WARM = np.float32([0.62, 0.84, 1.0])  # BGR tungsten
 TINT = np.float32([0.78, 0.92, 1.0])  # BGR: pull the daylight-white key toward the set's bulb
 AMBER = np.float32([0.82, 0.95, 1.08])  # BGR: highlights lean amber (cinematic look)
-SKIN_PRE = np.float32([70, 101, 144]) / 255   # BGR before the film finish: lands on the E3 episode's skin (measured)
+SKIN_PRE = np.float32([52, 86, 141]) / 255   # BGR before the film finish: lands on the E3 episode's skin (measured)
 LOWS = np.float32([0.004, 0.012, 0.026])  # BGR: shadows lifted toward warm brown, never blue-black
 
 
