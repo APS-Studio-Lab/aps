@@ -388,11 +388,17 @@ def zoom(img: np.ndarray, z: float, px: float, py: float) -> np.ndarray:
     return cv2.warpAffine(img, M, (img.shape[1], img.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
 
-def finish(o: np.ndarray, i: int, vig: np.ndarray) -> np.ndarray:
+def finish(o: np.ndarray, i: int, vig: np.ndarray, A: np.ndarray | None = None, grain: float = 7.0) -> np.ndarray:
     o = o * vig[..., None]
-    r = np.random.default_rng(1000 + i)
-    g = r.normal(0, 7.0, (H // 2, W // 2)).astype(np.float32)
-    o = o + cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR)[..., None]
+    if grain > 0:
+        # film grain on the set only: fresh noise every frame on his face reads as a rough, low-quality picture and
+        # is the first thing the platforms' re-encode smears into blocks
+        r = np.random.default_rng(1000 + i)
+        g = r.normal(0, grain, (H // 2, W // 2)).astype(np.float32)
+        g = cv2.resize(g, (W, H), interpolation=cv2.INTER_LINEAR)
+        if A is not None:
+            g = g * (1 - 0.92 * np.clip(A, 0, 1))
+        o = o + g[..., None]
     # toe and shoulder: lifted blacks, soft highlights
     x = np.clip(o / 255, 0, 1)
     x = 0.035 + 0.94 * (x - 0.10 * x * (1 - x) * (2 * x - 1))
@@ -663,7 +669,8 @@ def main():
             o = zoom(o, z, *face)
             fa = f[..., 3:4].astype(np.float32) / 255
             o = o * (1 - fa) + f[..., :3].astype(np.float32) * fa
-            o = np.clip(finish(o, i, vig), 0, 255).astype(np.uint8)
+            Az = zoom(A[..., None].repeat(3, 2), z, *face)[..., 0] if z > 1.0005 else A
+            o = np.clip(finish(o, i, vig, Az, float(spec.get("grain", 7.0))), 0, 255).astype(np.uint8)
             if stills:
                 cv2.imwrite(str(work / f"still_{(i / FPS + a.gfx_offset):05.2f}.jpg"), o)
             else:
