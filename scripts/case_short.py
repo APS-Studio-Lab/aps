@@ -624,6 +624,7 @@ def main():
         x0_full, x0 = x0, 0
         RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         ech = int(pl.get("edge_choke", 2))
+        soften = float(os.environ.get("SOFTEN") or pl.get("soften", 0.0))
         EK = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ech + 1, 2 * ech + 1)) if ech else None
         for i in range(n):
             fr = next(src_frames, None)
@@ -637,6 +638,11 @@ def main():
             if ech:  # eat the phone's dark sharpening halo around the head and shoulders
                 al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
+            if soften:  # a diffusion-filter look, like a soft front light: smooths the phone's crunchy sharpening
+                sm = cv2.ximgproc.guidedFilter(fg, fg, 5, 2e-3)
+                fg = fg + soften * (sm - fg)
+                lum0 = fg.mean(axis=2, keepdims=True)
+                fg = np.clip(fg + 0.10 * soften * (1 - lum0) ** 3, 0, 1)   # open the shadows under the eyes a little
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
             fg = fg * tint                                    # tungsten: the set's colour on him too
             lum = fg.mean(axis=2, keepdims=True)

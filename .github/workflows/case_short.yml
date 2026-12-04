@@ -23,6 +23,10 @@ on:
         description: "Override the film grain on the set (0 = none); empty = the spec's own"
         required: false
         default: ""
+      soften:
+        description: "Override the presenter diffusion (0-1); empty = the spec's own"
+        required: false
+        default: ""
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 concurrency: { group: "case-short-${{ inputs.evidence_only }}-${{ inputs.stills != '' }}-${{ inputs.lane }}", cancel-in-progress: false }
@@ -40,7 +44,7 @@ jobs:
         env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
         run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
       - name: Render
-        env: { J: "${{ inputs.job }}", EV: "${{ inputs.evidence_only }}", ST: "${{ inputs.stills }}", GRAIN: "${{ inputs.grain }}", CHROME_PATH: /usr/bin/google-chrome }
+        env: { J: "${{ inputs.job }}", EV: "${{ inputs.evidence_only }}", ST: "${{ inputs.stills }}", GRAIN: "${{ inputs.grain }}", SOFTEN: "${{ inputs.soften }}", CHROME_PATH: /usr/bin/google-chrome }
         run: |
           set -e
           echo "::add-mask::$J"
