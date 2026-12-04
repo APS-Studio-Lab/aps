@@ -368,6 +368,7 @@ def objects(work: Path) -> dict:
 WARM = np.float32([0.62, 0.84, 1.0])  # BGR tungsten
 TINT = np.float32([0.78, 0.92, 1.0])  # BGR: pull the daylight-white key toward the set's bulb
 AMBER = np.float32([0.82, 0.95, 1.08])  # BGR: highlights lean amber (cinematic look)
+SKIN_PRE = np.float32([70, 101, 144]) / 255   # BGR before the film finish: lands on the E3 episode's skin (measured)
 LOWS = np.float32([0.004, 0.012, 0.026])  # BGR: shadows lifted toward warm brown, never blue-black
 
 
@@ -657,21 +658,21 @@ def main():
                 al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
             if ep:
                 fg = despill(fr.astype(np.float32) / 255)
-                if skin_g is None or i % 15 == 0:   # every take lands on the same bright, warm skin
-                    y0_, y1_ = int(rcy - 0.35 * fwf), int(rcy + 0.35 * fwf)
-                    x0_, x1_ = int(rcx - 0.28 * fwf), int(rcx + 0.28 * fwf)
-                    pa = al[max(0, y0_):y1_, max(0, x0_):x1_] > 0.6
-                    px = fg[max(0, y0_):y1_, max(0, x0_):x1_][pa]
-                    if len(px) > 200:
-                        bb_, gg_, rr_ = np.median(px, 0)
-                        yy_ = 0.0722 * bb_ + 0.7152 * gg_ + 0.2126 * rr_
-                        kq = np.clip(0.47 / max(yy_, 1e-3), 0.7, 1.6)
-                        vec = np.array([np.clip(0.85 / (bb_ / gg_), 0.85, 1.15), 1.0, np.clip(1.45 / (rr_ / gg_), 0.85, 1.15)], np.float32) * kq
-                        g_new = 1 + 0.7 * (vec - 1)
+                fg = np.clip(relight(fg, al, rcx, rcy, fwf, "left"), 0, 1)
+                if skin_g is None or i % 15 == 0:   # every take lands on the episode's skin tone (E3, measured)
+                    y0_, y1_ = int(rcy - 0.45 * fwf), int(rcy + 0.45 * fwf)
+                    x0_, x1_ = int(rcx - 0.32 * fwf), int(rcx + 0.32 * fwf)
+                    reg = fg[max(0, y0_):y1_, max(0, x0_):x1_]
+                    am = al[max(0, y0_):y1_, max(0, x0_):x1_] > 0.6
+                    bb_, gg_, rr_ = reg[..., 0], reg[..., 1], reg[..., 2]
+                    lum_ = 0.0722 * bb_ + 0.7152 * gg_ + 0.2126 * rr_
+                    sk = am & (rr_ > gg_) & (gg_ > bb_) & (lum_ > 0.18) & (lum_ < 0.85)
+                    if sk.sum() > 300:
+                        med = np.median(reg[sk], 0)
+                        g_new = np.clip(SKIN_PRE / np.maximum(med, 1e-3), 0.55, 1.8).astype(np.float32)
                         skin_g = g_new if skin_g is None else 0.8 * skin_g + 0.2 * g_new
                 if skin_g is not None:
-                    fg = fg * skin_g
-                fg = np.clip(relight(np.clip(fg, 0, 1), al, rcx, rcy, fwf, "left"), 0, 1)
+                    fg = np.clip(fg * skin_g, 0, 1)
             else:
                 fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             if soften:  # a diffusion-filter look, like a soft front light: smooths the phone's crunchy sharpening
