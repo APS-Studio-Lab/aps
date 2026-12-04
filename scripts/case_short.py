@@ -650,7 +650,8 @@ def main():
                 continue
             b = b[..., :3].astype(np.float32)
             if ep:
-                b = cv2.GaussianBlur(b, (0, 0), bgb) * dim
+                b = cv2.GaussianBlur(b, (0, 0), bgb)
+                b = b * dim + 255 * (1 - dim) * (b / 255) ** 4   # darker room, but the bulb still burns
             al = keyer.alpha(fr, x0_full, fw) * band
             if ech:  # eat the phone's dark sharpening halo around the head and shoulders
                 al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
@@ -712,6 +713,10 @@ def main():
             C = C * (1 - wrap * edge) + bb * wrap * edge
             inner = cv2.GaussianBlur(1 - A, (0, 0), 1.8)[..., None] * A[..., None]
             C = C + inner * rim * 255 * WARM * (0.25 + C / 255)
+            if ep:  # green-yellow spill that survives on thin edges (fingers, wrists): take its colour out
+                eb = (cv2.GaussianBlur(1 - A, (0, 0), 2.5) * A)[..., None] * 2.2
+                lc = C.mean(axis=2, keepdims=True)
+                C = C + np.clip(eb, 0, 1) * (lc * np.float32([0.92, 0.98, 1.08]) - C)
             o = b * (1 - A[..., None]) + C * A[..., None]
             z = punch_at(i / FPS + a.gfx_offset, spec.get("punches", []))
             o = zoom(o, z, *face)
