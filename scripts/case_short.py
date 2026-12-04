@@ -587,7 +587,7 @@ def main():
     spec["layout"] = {"eye_y": face[1], "safe_y": safe_y}
     look = pl.get("look", {})
     gain = np.float32(look.get("gain", 0.92)); warmth = float(look.get("warmth", 0.05))
-    glow, rim, wrap = float(pl.get("glow", 0.55)), float(pl.get("rim", 0.6)), float(pl.get("wrap", 0.35))
+    glow, rim, wrap = float(pl.get("glow", 0.55)), float(pl.get("rim", 0.6)) * float(pl.get("rim_scale", 0.5)), float(pl.get("wrap", 0.35))
 
     # the bulb hangs above and a little in front: light falls off down the body and toward the sides
     gy, gx = np.mgrid[0:sh, 0:W].astype(np.float32)
@@ -622,6 +622,8 @@ def main():
         src_frames = read_segment(src, start, clip, K, (cw, x0)); next(src_frames)
         x0_full, x0 = x0, 0
         RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
+        ech = int(pl.get("edge_choke", 2))
+        EK = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * ech + 1, 2 * ech + 1)) if ech else None
         for i in range(n):
             fr = next(src_frames, None)
             if fr is None:
@@ -631,6 +633,8 @@ def main():
                 continue
             b = b[..., :3].astype(np.float32)
             al = keyer.alpha(fr, x0_full, fw) * band
+            if ech:  # eat the phone's dark sharpening halo around the head and shoulders
+                al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
             fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             fg = np.clip(fg * gain * (1 + 0.06 * (fg - 0.5)), 0, 1)
             fg = fg * tint                                    # tungsten: the set's colour on him too
@@ -659,7 +663,7 @@ def main():
             halo = np.clip(halo * 1.5, 0, 1)
             b = b * (1 + glow * 0.9 * halo[..., None] * WARM) + glow * 26 * halo[..., None] * WARM
             # light wrap: the blurred set bleeds onto his edges; rim: a thin warm edge light
-            edge = cv2.GaussianBlur(1 - A, (0, 0), 3)[..., None] * A[..., None]
+            edge = cv2.GaussianBlur(1 - A, (0, 0), 1.6)[..., None] * A[..., None]   # thin: a wide wrap blurs his outline
             bb = cv2.GaussianBlur(b, (0, 0), 12)
             C = C * (1 - wrap * edge) + bb * wrap * edge
             inner = cv2.GaussianBlur(1 - A, (0, 0), 1.8)[..., None] * A[..., None]
