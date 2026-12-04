@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json, shutil
+import os
 import subprocess
 import sys
 import wave
@@ -674,7 +675,7 @@ def main():
             fa = f[..., 3:4].astype(np.float32) / 255
             o = o * (1 - fa) + f[..., :3].astype(np.float32) * fa
             Az = zoom(A[..., None].repeat(3, 2), z, *face)[..., 0] if z > 1.0005 else A
-            o = np.clip(finish(o, i, vig, Az, float(spec.get("grain", 7.0))), 0, 255).astype(np.uint8)
+            o = np.clip(finish(o, i, vig, Az, float(os.environ.get("GRAIN") or spec.get("grain", 7.0))), 0, 255).astype(np.uint8)
             if stills:
                 cv2.imwrite(str(work / f"still_{(i / FPS + a.gfx_offset):05.2f}.jpg"), o)
             else:
