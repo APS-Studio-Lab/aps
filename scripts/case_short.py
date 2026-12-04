@@ -717,6 +717,12 @@ def main():
                 eb = (cv2.GaussianBlur(1 - A, (0, 0), 2.5) * A)[..., None] * 2.2
                 lc = C.mean(axis=2, keepdims=True)
                 C = C + np.clip(eb, 0, 1) * (lc * np.float32([0.92, 0.98, 1.08]) - C)
+            if ep:  # green bounce from the screen on bare arms turns yellow under warm light: calm those yellows
+                hsv = cv2.cvtColor(np.clip(C, 0, 255).astype(np.uint8), cv2.COLOR_BGR2HSV).astype(np.float32)
+                yel = np.clip((hsv[..., 1] / 255 - 0.42) / 0.25, 0, 1) * ((hsv[..., 0] > 17) & (hsv[..., 0] < 42))
+                yel = cv2.GaussianBlur(yel.astype(np.float32), (0, 0), 3)[..., None] * A[..., None]
+                lc = C.mean(axis=2, keepdims=True) * np.float32([0.86, 0.97, 1.12])
+                C = C + 0.75 * yel * (lc - C)
             o = b * (1 - A[..., None]) + C * A[..., None]
             z = punch_at(i / FPS + a.gfx_offset, spec.get("punches", []))
             o = zoom(o, z, *face)
