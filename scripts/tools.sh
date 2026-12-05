@@ -4,7 +4,7 @@
 set -euo pipefail
 BIN="$HOME/.local/bin"; mkdir -p "$BIN"; echo "$BIN" >> "$GITHUB_PATH"; export PATH="$BIN:$PATH"
 cd "$(mktemp -d)"
-if ! command -v ffmpeg >/dev/null || ! ffmpeg -hide_banner -filters 2>/dev/null | grep -q zscale; then
+if ! command -v ffmpeg >/dev/null || ! ffmpeg -hide_banner -filters 2>/dev/null | grep zscale >/dev/null; then
   gh release download latest -R BtbN/FFmpeg-Builds -p 'ffmpeg-master-latest-linux64-gpl.tar.xz'
   tar xf ffmpeg-*.tar.xz && cp ffmpeg-*/bin/ffmpeg ffmpeg-*/bin/ffprobe "$BIN/"
 fi
