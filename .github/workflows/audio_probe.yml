@@ -149,4 +149,5 @@ jobs:
           python3 antigravity/montage/pauses.py find out/a.wav --out out/pauses
           rm out/a.wav
           rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/_probe_audio" -q
+          rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/_probe_audio/at_$S" -q
           echo done
