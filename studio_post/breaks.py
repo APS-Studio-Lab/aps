@@ -33,7 +33,7 @@ import numpy as np
 from .util import FPS, StageError
 
 KEYS = ("insert", "cut", "snap", "snap_window", "back_snap_window", "after_phrase", "before_phrase", "skip_to_phrase", "at_s", "at", "seconds", "audio", "audio_start",
-        "audio_gain_db", "fade_in_s", "fade_out_s", "pad_s", "back_pad_s", "near_s")
+        "audio_gain_db", "fade_in_s", "fade_out_s", "pad_s", "back_pad_s", "skip_to_s", "near_s")
 
 
 def _run(cmd):
@@ -143,7 +143,9 @@ def _place(b: dict, words, find_phrase) -> tuple[float, float]:
     else:
         t = float(b["at_s"])
     t_back = t
-    if b.get("skip_to_phrase"):
+    if b.get("skip_to_s") is not None:  # measured by hand on the program timeline (when the transcript's word times drift)
+        t_back = float(b["skip_to_s"])
+    elif b.get("skip_to_phrase"):
         t_back = find_phrase(words, b["skip_to_phrase"], after=t, before=t + 60) - float(b.get("back_pad_s", b.get("pad_s", 0.25)))
     return t, max(t, t_back)
 
