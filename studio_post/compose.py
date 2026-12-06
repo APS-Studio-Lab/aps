@@ -171,8 +171,8 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
                            "h": _reader(c["h"], 1920, 1080, alpha=ov_), "v": _reader(c["v"], 1080, 1920, alpha=ov_) if do_v else iter(()),
                            "pos": -1, "fh": None, "fv": None})
 
-    sel = "+".join(f"eq(n\\,{f})" for f in frames) if len(frames) < 400 else None
-    if sel is None:  # compress into ranges
+    # always as ranges: one eq() per frame overflows ffmpeg's expression parser on short chunks late in a long source
+    if True:
         ranges, s = [], frames[0]
         for a, b in zip(frames, frames[1:] + [None]):
             if b != a + 1:
