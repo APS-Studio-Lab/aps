@@ -18,6 +18,7 @@ Job YAML:
       before_phrase: "..."     # or: cut in just before these words (the line the presenter comes back on)
       skip_to_phrase: "..."    # optional: the break replaces the program up to these words (a line it says instead)
       pad_s: 0.25              # air after the last word / before the next word
+      back_pad_s: 0.25         # (cuts) air kept before the word the cut jumps to; defaults to pad_s
       snap_window: [0.8, 1.0]  # how far (s) before/after the cut it may move to find the pause
       ...insert data (logo, episode, title, number, line, stamp, place, bg_shift, bg_soft)
 """
@@ -32,7 +33,7 @@ import numpy as np
 from .util import FPS, StageError
 
 KEYS = ("insert", "cut", "snap", "snap_window", "back_snap_window", "after_phrase", "before_phrase", "skip_to_phrase", "at_s", "at", "seconds", "audio", "audio_start",
-        "audio_gain_db", "fade_in_s", "fade_out_s", "pad_s", "near_s")
+        "audio_gain_db", "fade_in_s", "fade_out_s", "pad_s", "back_pad_s", "near_s")
 
 
 def _run(cmd):
@@ -143,7 +144,7 @@ def _place(b: dict, words, find_phrase) -> tuple[float, float]:
         t = float(b["at_s"])
     t_back = t
     if b.get("skip_to_phrase"):
-        t_back = find_phrase(words, b["skip_to_phrase"], after=t, before=t + 60) - float(b.get("pad_s", 0.25))
+        t_back = find_phrase(words, b["skip_to_phrase"], after=t, before=t + 60) - float(b.get("back_pad_s", b.get("pad_s", 0.25)))
     return t, max(t, t_back)
 
 
