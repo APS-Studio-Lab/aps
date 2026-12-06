@@ -12,4 +12,4 @@ if ! command -v rclone >/dev/null; then
   gh release download -R rclone/rclone -p 'rclone-v*-linux-amd64.zip'
   unzip -q rclone-*.zip && cp rclone-*/rclone "$BIN/"
 fi
-ffmpeg -hide_banner -version | head -1; rclone version | head -1
+ffmpeg -hide_banner -version 2>/dev/null | sed -n 1p || true; rclone version 2>/dev/null | sed -n 1p || true
