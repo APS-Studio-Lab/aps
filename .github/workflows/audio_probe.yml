@@ -27,6 +27,14 @@ on:
         description: "Instead of a probe: re-limit the audio of these files (comma-separated paths) to -1 dBTP, picture untouched"
         required: false
         default: ""
+      speed:
+        description: "Instead of a probe: speed the file up by this factor (e.g. 1.07), voice pitch kept (atempo), saved next to it as <out>"
+        required: false
+        default: ""
+      out:
+        description: "File name for the sped-up copy (same folder as path)"
+        required: false
+        default: ""
       words:
         description: "Instead of a probe: word-timed transcript of the whole file, saved as 02_Renders/_transcripts/<words>.words.json"
         required: false
@@ -37,7 +45,7 @@ env:
 jobs:
   audio:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -83,6 +91,22 @@ jobs:
           done
           rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/_frames" -q
           echo done
+      - name: Speed up (pitch kept)
+        if: inputs.speed != ''
+        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}" }
+        run: |
+          set -e
+          echo "::add-mask::$P"; echo "::add-mask::$O"
+          [ -n "$O" ] || { echo "out is required"; exit 1; }
+          rclone copyto "gdrive:$STUDIO_ROOT/$P" in.mp4 -q
+          ffmpeg -v error -stats -y -i in.mp4 -map 0:v:0 -map 0:a:0 \
+            -vf "setpts=PTS/$S,fps=30" -af "atempo=$S,aresample=48000" \
+            -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
+            -c:a aac -b:a 192k -movflags +faststart out.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4
+          ffmpeg -hide_banner -i out.mp4 -vn -af ebur128=peak=true -f null - 2>&1 | grep -E "I:|Peak:" | tail -2
+          rclone copyto out.mp4 "gdrive:$STUDIO_ROOT/$(dirname "$P")/$O" -q
+          echo done
       - name: Limit audio peaks
         if: inputs.limit != ''
         env: { L: "${{ inputs.limit }}" }
@@ -113,7 +137,7 @@ jobs:
           rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/_transcripts" -q
           echo done
       - name: Probe
-        if: inputs.words == '' && inputs.limit == '' && inputs.frames == ''
+        if: inputs.words == '' && inputs.limit == '' && inputs.frames == '' && inputs.speed == ''
         env: { P: "${{ inputs.path }}", S: "${{ inputs.start }}", D: "${{ inputs.dur }}", AF: "${{ inputs.af }}" }
         run: |
           set -e
