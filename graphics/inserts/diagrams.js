@@ -336,6 +336,44 @@ const DIAGRAMS = {
     return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, ti + .5));
   },
 
+  // two products side by side: the one that failed (right, read first) vs the one that won (left)
+  // beats: game, public, many (right column), pain, b2b, rare (left column); labels can be overridden in D.right / D.left
+  versus(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [], R = D.right || {}, L = D.left || {};
+    const cr = V ? [W / 2, 330] : [W * .74, 230], cl = V ? [W / 2, 1110] : [W * .26, 230];   // column heads
+    const gap = V ? 135 : 150, big = V ? 64 : 66, row = V ? 48 : 50, en = 26;
+    const col = (c, head, head_en, rows, keys, red, t0) => {
+      const out = [];
+      out.push({ k: "text", id: red ? "lhead" : "rhead", x: c[0], y: c[1], s: head, size: big, red, t: t0 });
+      out.push({ k: "text", x: c[0], y: c[1] + 44, s: head_en, size: 30, font: "Typewriter", bold: false, dim: true, t: t0 + .1 });
+      let last = t0;
+      rows.forEach(([ar, eng], i) => {
+        const t = Math.max(T(D, keys[i], last + 1.2), last + .4); last = t;
+        const y = c[1] + 60 + gap * (i + 1);
+        out.push({ k: "text", x: c[0], y, s: ar, size: row, red: red && i === rows.length - 1, bold: !red || i === 0, t });
+        if (eng) out.push({ k: "text", x: c[0], y: y + 40, s: eng, size: en, font: "Typewriter", bold: false, dim: true, t: t + .1 });
+      });
+      return [out, last];
+    };
+    const tg = T(D, "game", .4);
+    const [rs, rl] = col(cr, R.head || "جليتش", R.head_en || "Glitch",
+      [[R.game || "لعبة.. ترفيه", "Entertainment"], [R.public || "للجمهور العام", "B2C"], [R.many || "منافسين كتير", null]],
+      ["game", "public", "many"], false, tg);
+    S.push(...rs);
+    if (V) S.push({ k: "line", p: [140, 930, W - 140, 930], t: tg + .3, dur: .6, w: 3 });
+    else S.push({ k: "line", p: [W / 2, 170, W / 2, 880], t: tg + .3, dur: .6, w: 3 });
+    const tp = Math.max(T(D, "pain", rl + 1.5), rl + .6);
+    S.push({ k: "strike", of: "rhead", t: tp, dur: .35 });
+    const [ls, ll] = col(cl, L.head || "سلاك", L.head_en || "Slack",
+      [[L.pain || "بتحل ألم حقيقي", "Pain point"], [L.b2b || "أداة شغل للشركات", "B2B"], [L.rare || "مفيش زيها كتير", null]],
+      ["pain", "b2b", "rare"], true, tp + .3);
+    S.push(...ls);
+    const lastY = cl[1] + 60 + gap * 3;
+    S.push({ k: "line", p: [cl[0] - (V ? 220 : 230), lastY + 30, cl[0] + (V ? 220 : 230), lastY + 30], t: ll + .4, dur: .45, red: true, w: 5 });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, tg + .5));
+  },
+
   // a list of questions written one by one (beats q0..qn), optional closing line (beat close)
   questions(W, H, V, D) {
     const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
