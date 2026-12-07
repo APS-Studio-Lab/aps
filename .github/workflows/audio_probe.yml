@@ -32,7 +32,7 @@ on:
         required: false
         default: ""
       out:
-        description: "File name for the sped-up copy (same folder as path)"
+        description: "File name for the sped-up copy (same folder as path), or a path under the studio root"
         required: false
         default: ""
       words:
@@ -105,7 +105,8 @@ jobs:
             -c:a aac -b:a 192k -movflags +faststart out.mp4
           ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4
           ffmpeg -hide_banner -i out.mp4 -vn -af ebur128=peak=true -f null - 2>&1 | grep -E "I:|Peak:" | tail -2
-          rclone copyto out.mp4 "gdrive:$STUDIO_ROOT/$(dirname "$P")/$O" -q
+          case "$O" in */*) D="$O" ;; *) D="$(dirname "$P")/$O" ;; esac   # a path in out = where it goes
+          rclone copyto out.mp4 "gdrive:$STUDIO_ROOT/$D" -q
           echo done
       - name: Limit audio peaks
         if: inputs.limit != ''
