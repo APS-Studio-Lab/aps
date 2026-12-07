@@ -20,7 +20,7 @@ on:
         required: false
         default: ""
       frames:
-        description: "Instead of a probe: still frames at these seconds (comma-separated) to 02_Renders/_frames/<words>; 'sheet' = contact sheets of a photo folder; 'cutout' = green-screen photo folder to a sibling cutouts folder"
+        description: "Instead of a probe: still frames at these seconds (comma-separated) to 02_Renders/_frames/<words>; 'sheet' = contact sheets of a photo folder; 'cutout' = green-screen photo folder to a sibling cutouts folder; 'covers' = cover candidates of the comma-separated videos in path"
         required: false
         default: ""
       limit:
@@ -67,6 +67,17 @@ jobs:
             rclone copy "gdrive:$STUDIO_ROOT/$P" photos -q
             python scripts/cutout.py photos cut
             rclone copy cut "gdrive:$STUDIO_ROOT/$D" -q
+            echo done; exit 0
+          fi
+          if [ "$T" = "covers" ]; then  # comma-separated videos -> cover candidates in _frames/covers/<file name>
+            IFS=',' read -ra VS <<< "$P"
+            for v in "${VS[@]}"; do
+              b="$(basename "$v" .mp4)"; echo "::add-mask::$v"; echo "::add-mask::$b"
+              rclone copyto "gdrive:$STUDIO_ROOT/$v" in.mp4 -q
+              python scripts/cover_frames.py in.mp4 "out/covers/$b"
+              rm -f in.mp4
+            done
+            rclone copy out/covers "gdrive:$STUDIO_ROOT/02_Renders/_frames/covers" -q
             echo done; exit 0
           fi
           if [ "$T" = "sheet" ]; then  # a folder of photos -> numbered contact sheets for picking
