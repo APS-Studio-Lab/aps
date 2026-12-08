@@ -108,7 +108,7 @@ jobs:
           echo done
       - name: Speed up (pitch kept)
         if: inputs.speed != ''
-        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}", C: "${{ inputs.crop }}" }
+        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}", C: "${{ inputs.crop }}", T0: "${{ inputs.start }}", TD: "${{ inputs.dur }}" }
         run: |
           set -e
           echo "::add-mask::$P"; echo "::add-mask::$O"
@@ -116,6 +116,11 @@ jobs:
           rclone copyto "gdrive:$STUDIO_ROOT/$P" in.mp4 -q
           VF="setpts=PTS/$S,fps=30"; [ -n "$C" ] && VF="crop=$C,scale=1920:1080:flags=lanczos,$VF"
           AF="atempo=$S,aresample=48000"; [ "$S" = "1" ] && AF="aresample=48000"
+          if [ -n "$T0" ] && [ -n "$TD" ]; then   # with speed, start+dur = a span of the source to remove first
+            T1=$(python3 -c "print($T0+$TD)")
+            VF="select='not(between(t,$T0,$T1))',setpts=N/FRAME_RATE/TB,$VF"
+            AF="aselect='not(between(t,$T0,$T1))',asetpts=N/SR/TB,$AF"
+          fi
           ffmpeg -v error -stats -y -i in.mp4 -map 0:v:0 -map 0:a:0 \
             -vf "$VF" -af "$AF" \
             -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
