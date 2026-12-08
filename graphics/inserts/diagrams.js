@@ -358,7 +358,7 @@ const DIAGRAMS = {
     };
     const tg = T(D, "game", .4);
     const [rs, rl] = col(cr, R.head || "جليتش", R.head_en || "Glitch",
-      [[R.game || "لعبة.. ترفيه", "Entertainment"], [R.public || "للجمهور العام", "B2C"], [R.many || "منافسين كتير", null]],
+      [[R.game || "لعبة.. ترفيه", (R.en || [])[0] ?? "Entertainment"], [R.public || "للجمهور العام", (R.en || [])[1] ?? "B2C"], [R.many || "منافسين كتير", (R.en || [])[2] ?? null]],
       ["game", "public", "many"], false, tg);
     S.push(...rs);
     if (V) S.push({ k: "line", p: [140, 930, W - 140, 930], t: tg + .3, dur: .6, w: 3 });
@@ -366,7 +366,7 @@ const DIAGRAMS = {
     const tp = Math.max(T(D, "pain", rl + 1.5), rl + .6);
     S.push({ k: "strike", of: "rhead", t: tp, dur: .35 });
     const [ls, ll] = col(cl, L.head || "سلاك", L.head_en || "Slack",
-      [[L.pain || "بتحل ألم حقيقي", "Pain point"], [L.b2b || "أداة شغل للشركات", "B2B"], [L.rare || "مفيش زيها كتير", null]],
+      [[L.pain || "بتحل ألم حقيقي", (L.en || [])[0] ?? "Pain point"], [L.b2b || "أداة شغل للشركات", (L.en || [])[1] ?? "B2B"], [L.rare || "مفيش زيها كتير", (L.en || [])[2] ?? null]],
       ["pain", "b2b", "rare"], true, tp + .3);
     S.push(...ls);
     const lastY = cl[1] + 60 + gap * 3;
