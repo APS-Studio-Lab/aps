@@ -364,7 +364,7 @@ const DIAGRAMS = {
     if (V) S.push({ k: "line", p: [140, 930, W - 140, 930], t: tg + .3, dur: .6, w: 3 });
     else S.push({ k: "line", p: [W / 2, 170, W / 2, 880], t: tg + .3, dur: .6, w: 3 });
     const tp = Math.max(T(D, "pain", rl + 1.5), rl + .6);
-    S.push({ k: "strike", of: "rhead", t: tp, dur: .35 });
+    if (D.strike !== false) S.push({ k: "strike", of: "rhead", t: tp, dur: .35 });   // strike: false for two sides that are not winner and loser
     const [ls, ll] = col(cl, L.head || "سلاك", L.head_en || "Slack",
       [[L.pain || "بتحل ألم حقيقي", (L.en || [])[0] ?? "Pain point"], [L.b2b || "أداة شغل للشركات", (L.en || [])[1] ?? "B2B"], [L.rare || "مفيش زيها كتير", (L.en || [])[2] ?? null]],
       ["pain", "b2b", "rare"], true, tp + .3);
