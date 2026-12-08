@@ -31,6 +31,10 @@ on:
         description: "Instead of a probe: speed the file up by this factor (e.g. 1.07), voice pitch kept (atempo), saved next to it as <out>"
         required: false
         default: ""
+      crop:
+        description: "With speed: crop w:h:x:y first and scale back to 1920x1080 (e.g. a letterboxed export); use speed 1 for a crop alone"
+        required: false
+        default: ""
       out:
         description: "File name for the sped-up copy (same folder as path), or a path under the studio root"
         required: false
@@ -104,14 +108,16 @@ jobs:
           echo done
       - name: Speed up (pitch kept)
         if: inputs.speed != ''
-        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}" }
+        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}", C: "${{ inputs.crop }}" }
         run: |
           set -e
           echo "::add-mask::$P"; echo "::add-mask::$O"
           [ -n "$O" ] || { echo "out is required"; exit 1; }
           rclone copyto "gdrive:$STUDIO_ROOT/$P" in.mp4 -q
+          VF="setpts=PTS/$S,fps=30"; [ -n "$C" ] && VF="crop=$C,scale=1920:1080:flags=lanczos,$VF"
+          AF="atempo=$S,aresample=48000"; [ "$S" = "1" ] && AF="aresample=48000"
           ffmpeg -v error -stats -y -i in.mp4 -map 0:v:0 -map 0:a:0 \
-            -vf "setpts=PTS/$S,fps=30" -af "atempo=$S,aresample=48000" \
+            -vf "$VF" -af "$AF" \
             -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
             -c:a aac -b:a 192k -movflags +faststart out.mp4
           ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4
