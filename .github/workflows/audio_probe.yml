@@ -114,7 +114,9 @@ jobs:
           echo "::add-mask::$P"; echo "::add-mask::$O"
           [ -n "$O" ] || { echo "out is required"; exit 1; }
           rclone copyto "gdrive:$STUDIO_ROOT/$P" in.mp4 -q
-          VF="setpts=PTS/$S,fps=30"; [ -n "$C" ] && VF="crop=$C,scale=1920:1080:flags=lanczos,$VF"
+          IW=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 in.mp4)
+          SC=1920:1080; [ "$IW" -gt 1920 ] && SC=3840:2160   # a crop keeps 4K sources at 4K
+          VF="setpts=PTS/$S,fps=30"; [ -n "$C" ] && VF="crop=$C,scale=$SC:flags=lanczos,$VF"
           AF="atempo=$S,aresample=48000"; [ "$S" = "1" ] && AF="aresample=48000"
           # with speed, af=cut=A-B removes that span of the source first (never start/dur: they have defaults)
           if [[ "$A" =~ ^cut=([0-9.]+)-([0-9.]+)$ ]]; then
