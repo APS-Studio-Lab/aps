@@ -16,7 +16,7 @@ on:
         required: false
         default: "60"
       af:
-        description: "Optional ffmpeg audio filter before analysis, e.g. afftdn=nf=-30:tn=1"
+        description: "Optional ffmpeg audio filter before analysis, e.g. afftdn=nf=-30:tn=1. With speed: cut=A-B removes seconds A..B of the source first"
         required: false
         default: ""
       frames:
@@ -108,7 +108,7 @@ jobs:
           echo done
       - name: Speed up (pitch kept)
         if: inputs.speed != ''
-        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}", C: "${{ inputs.crop }}", T0: "${{ inputs.start }}", TD: "${{ inputs.dur }}" }
+        env: { P: "${{ inputs.path }}", O: "${{ inputs.out }}", S: "${{ inputs.speed }}", C: "${{ inputs.crop }}", A: "${{ inputs.af }}" }
         run: |
           set -e
           echo "::add-mask::$P"; echo "::add-mask::$O"
@@ -116,8 +116,9 @@ jobs:
           rclone copyto "gdrive:$STUDIO_ROOT/$P" in.mp4 -q
           VF="setpts=PTS/$S,fps=30"; [ -n "$C" ] && VF="crop=$C,scale=1920:1080:flags=lanczos,$VF"
           AF="atempo=$S,aresample=48000"; [ "$S" = "1" ] && AF="aresample=48000"
-          if [ -n "$T0" ] && [ -n "$TD" ]; then   # with speed, start+dur = a span of the source to remove first
-            T1=$(python3 -c "print($T0+$TD)")
+          # with speed, af=cut=A-B removes that span of the source first (never start/dur: they have defaults)
+          if [[ "$A" =~ ^cut=([0-9.]+)-([0-9.]+)$ ]]; then
+            T0=${BASH_REMATCH[1]}; T1=${BASH_REMATCH[2]}
             VF="select='not(between(t,$T0,$T1))',setpts=N/FRAME_RATE/TB,$VF"
             AF="aselect='not(between(t,$T0,$T1))',asetpts=N/SR/TB,$AF"
           fi
