@@ -22,6 +22,8 @@ def make_mezzanine(video: Path, out: Path, report: dict) -> Path:
     chain = [f"fps={FPS}"]
     if transfer in TONEMAP:
         chain.append(TONEMAP[transfer])
+    if (vs["width"], vs["height"]) != (1920, 1080):
+        chain.append("scale=1920:1080:flags=lanczos")  # every later stage works on 1080p frames (a 4K mezzanine broke compose)
     chain.append("format=yuv420p")
     run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vf", ",".join(chain), "-an",
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", str(out)])
