@@ -336,6 +336,50 @@ const DIAGRAMS = {
     return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, ti + .5));
   },
 
+  // Greyball: an officer asks for a ride, the app checks who it is, fences him off and shows him ghost cars
+  // (beats: officer, card, fence, ghost, busy); our drawing of the reported mechanism, the reporting is credited
+  greyball(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    needCredit(D, "greyball");
+    const S = [];
+    const off = V ? [W / 2, 430] : [1530, 420], mid = V ? [W / 2, 990] : [W / 2, 470], ph = V ? [W / 2, 1400] : [390, 480];
+    const to = T(D, "officer", .3);
+    S.push(...heading(W, V, D, "جراي بول", "Greyball", to, V ? 150 : 95));
+    S.push({ k: "circle", c: off, r: V ? 70 : 62, t: to, dur: .5, w: 5 });
+    S.push({ k: "text", x: off[0], y: off[1] + 14, s: D.badge || "مرور", size: V ? 40 : 34, t: to + .3 });
+    S.push({ k: "text", x: off[0], y: off[1] + (V ? 125 : 115), s: D.officer || "ضابط بيطلب أوبر", size: V ? 46 : 40, t: to + .4, id: "offl" });
+    const tc = Math.max(T(D, "card", to + 1.6), to + .8);
+    const fr = V ? 205 : 190;   // the fence (drawn later) goes round the officer and his label
+    S.push(V ? { k: "arrow", p: [off[0], off[1] + 45 + fr + 15, mid[0], mid[1] - 120], t: tc - .3, dur: .4 }
+             : { k: "arrow", p: [off[0] - fr - 15, off[1] + 45, mid[0] + 290, mid[1]], t: tc - .3, dur: .4 });
+    const bw = V ? 380 : 270, bh = 105;
+    S.push({ k: "path", path: `M${mid[0] - bw} ${mid[1] - bh} L${mid[0] + bw} ${mid[1] - bh} L${mid[0] + bw} ${mid[1] + bh} L${mid[0] - bw} ${mid[1] + bh} Z`, t: tc, dur: .6, w: 4 });
+    S.push({ k: "text", x: mid[0], y: mid[1] - 30, s: D.check || "أوبر بتحلل بياناته", size: V ? 42 : 36, t: tc + .3 });
+    S.push({ k: "text", x: mid[0], y: mid[1] + 40, s: D.card || "كارته مربوط بالشرطة؟", size: V ? 38 : 32, bold: false, font: "AmiriR", t: tc + .5 });
+    const tf = Math.max(T(D, "fence", tc + 1.5), tc + .8);
+    S.push({ k: "circle", c: [off[0], off[1] + 45], r: fr, t: tf, dur: .7, red: true, w: 5 });
+    const gx = V ? off[0] + fr + 15 : off[0], gy = V ? off[1] + 60 : off[1] + 45 + fr + 50;
+    S.push({ k: "text", x: gx, y: gy, s: "حظر جغرافي", size: V ? 40 : 36, red: true, anchor: V ? "start" : "middle", t: tf + .4 });
+    S.push({ k: "text", x: gx, y: gy + 36, s: "Geofencing", size: 24, font: "Typewriter", bold: false, dim: true, anchor: V ? "start" : "middle", t: tf + .5 });
+    const tg = Math.max(T(D, "ghost", tf + 1.5), tf + .8);
+    S.push(V ? { k: "arrow", p: [mid[0], mid[1] + bh + 20, ph[0], ph[1] - 215], t: tg - .3, dur: .4 }
+             : { k: "arrow", p: [mid[0] - bw - 25, mid[1], ph[0] + 160, ph[1]], t: tg - .3, dur: .4 });
+    const pw = V ? 130 : 125, phh = V ? 185 : 210;
+    S.push({ k: "path", path: `M${ph[0] - pw} ${ph[1] - phh} L${ph[0] + pw} ${ph[1] - phh} L${ph[0] + pw} ${ph[1] + phh} L${ph[0] - pw} ${ph[1] + phh} Z`, t: tg, dur: .6, w: 5 });
+    S.push({ k: "line", p: [ph[0] - 35, ph[1] - phh + 28, ph[0] + 35, ph[1] - phh + 28], t: tg + .3, dur: .15, w: 4 });
+    S.push({ k: "circle", c: [ph[0], ph[1] + phh - 32], r: 14, t: tg + .3, dur: .2, w: 3 });
+    const cars = [[-.5, -.55], [.4, -.35], [-.2, -.05], [.45, .2], [-.45, .4]];
+    cars.forEach(([fx, fy], i) => {
+      const x = ph[0] + fx * pw, y = ph[1] + fy * phh;
+      S.push({ k: "path", path: `M${x - 22} ${y - 11} L${x + 22} ${y - 11} L${x + 22} ${y + 11} L${x - 22} ${y + 11} Z`, t: tg + .4 + i * .15, dur: .2, w: 2 });
+    });
+    S.push({ k: "text", x: ph[0], y: ph[1] + phh + (V ? 60 : 55), s: D.ghost || "عربيات وهمية", size: V ? 42 : 38, t: tg + 1.1 });
+    S.push({ k: "text", x: ph[0], y: ph[1] + phh + (V ? 100 : 92), s: "Ghost cars", size: 24, font: "Typewriter", bold: false, dim: true, t: tg + 1.2 });
+    const tb = Math.max(T(D, "busy", tg + 2), tg + 1.4);
+    S.push({ k: "text", x: V ? W / 2 : mid[0], y: V ? 1770 : 900, s: D.busy || "كل العربيات مشغولة.. ومافيش حد جاي", size: V ? 46 : 46, red: true, t: tb });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, to + .5));
+  },
+
   // two products side by side: the one that failed (right, read first) vs the one that won (left)
   // beats: game, public, many (right column), pain, b2b, rare (left column); labels can be overridden in D.right / D.left
   versus(W, H, V, D) {
