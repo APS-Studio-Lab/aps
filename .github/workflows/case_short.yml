@@ -31,6 +31,14 @@ on:
         description: "'episode' = the episode renderer's colour work and film finish; empty = the spec's own"
         required: false
         default: ""
+      part:
+        description: "K/N: render only part K of N (video only, to 02_Renders/<job>/parts); run each part in its own lane"
+        required: false
+        default: ""
+      mux:
+        description: "Join the rendered parts in 02_Renders/<job>/parts and add the sound"
+        type: boolean
+        default: false
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 concurrency: { group: "case-short-${{ inputs.evidence_only }}-${{ inputs.stills != '' }}-${{ inputs.lane }}", cancel-in-progress: false }
@@ -48,7 +56,7 @@ jobs:
         env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
         run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
       - name: Render
-        env: { J: "${{ inputs.job }}", EV: "${{ inputs.evidence_only }}", ST: "${{ inputs.stills }}", GRAIN: "${{ inputs.grain }}", SOFTEN: "${{ inputs.soften }}", LOOK: "${{ inputs.look }}", CHROME_PATH: /usr/bin/google-chrome }
+        env: { J: "${{ inputs.job }}", EV: "${{ inputs.evidence_only }}", ST: "${{ inputs.stills }}", GRAIN: "${{ inputs.grain }}", SOFTEN: "${{ inputs.soften }}", LOOK: "${{ inputs.look }}", PART: "${{ inputs.part }}", MUX: "${{ inputs.mux }}", CHROME_PATH: /usr/bin/google-chrome }
         run: |
           set -e
           echo "::add-mask::$J"
@@ -79,6 +87,22 @@ jobs:
             mkdir -p stills && cp work/still_*.jpg stills/
             rclone copy stills "gdrive:$STUDIO_ROOT/02_Renders/$J/stills" -q
             rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/stills_log.txt" -q
+            echo done; exit 0
+          fi
+          if [ -n "$PART" ]; then
+            K="${PART%%/*}"
+            python scripts/case_short.py spec.json source.media "out/part_$K.mp4" --work work --job-dir jobin --part "$PART" > log.txt 2>&1 || { echo "part failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/parts/log_$K.txt" -q; exit 1; }
+            rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/$J/parts" -q
+            rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/parts/log_$K.txt" -q
+            echo done; exit 0
+          fi
+          if [ "$MUX" = "true" ]; then
+            rclone copy "gdrive:$STUDIO_ROOT/02_Renders/$J/parts" parts --include "part_*.mp4" -q
+            ls parts/part_*.mp4 | sort -t_ -k2 -n | sed "s|^|file '$PWD/|; s|$|'|" > parts.txt
+            ffmpeg -v error -y -f concat -safe 0 -i parts.txt -c copy joined.mp4
+            python scripts/case_short.py spec.json source.media "out/$J.mp4" --work work --job-dir jobin --mux joined.mp4 > log.txt 2>&1 || { echo "mux failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/log.txt" -q; exit 1; }
+            rclone copy out "gdrive:$STUDIO_ROOT/02_Renders/$J" -q
+            rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/log.txt" -q
             echo done; exit 0
           fi
           python scripts/case_short.py spec.json source.media "out/$J.mp4" --work work --job-dir jobin > log.txt 2>&1 || { echo "render failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/log.txt" -q; exit 1; }

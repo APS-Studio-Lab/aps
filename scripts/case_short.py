@@ -503,6 +503,30 @@ def sound_bed(spec: dict, dur: float, out: Path) -> None:
 
 
 # ---------------------------------------------------------------- main
+def mux(spec: dict, raw: Path, src: Path, start: float, n: int, work: Path, out: str) -> None:
+    """Voice (levelled) over the sound bed, ducked under the voice, onto the finished picture: the delivery file."""
+    bed = work / "bed.wav"
+    sound_bed(spec, n / FPS, bed)
+    voice_gain = float(spec.get("mix", {}).get("bed_db", -4))
+    fo = 0.04 if spec.get("loop") else 0.3     # a loop ends on a word that runs into the opening: no fade
+    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
+                        "-i", str(src), "-i", str(bed),
+                        "-filter_complex",
+                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,aresample=48000,asplit[v][vs];"
+                        f"[2:a]volume={voice_gain}dB[b];"
+                        "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
+                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
+                        "-map", "0:v", "-map", "[a]",
+                        # delivery encode: streams as it plays (faststart) at a bitrate players and YouTube expect
+                        "-c:v", "libx264", "-preset", "slow", "-crf", "17" if S <= 1 else "15",
+                        "-maxrate", "16M" if S <= 1 else "60M", "-bufsize", "32M" if S <= 1 else "120M",
+                        "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                        "-ac", "2", "-t", f"{n / FPS:.3f}", out], capture_output=True)
+    if p.returncode:
+        die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("spec"); ap.add_argument("source"); ap.add_argument("out")
@@ -510,6 +534,9 @@ def main():
     ap.add_argument("--gfx-offset", type=float, default=0, help="local look-dev only: graphics time offset")
     ap.add_argument("--stills", default="", help="look-dev: comma list of seconds to write as JPEGs instead of a video")
     ap.add_argument("--evidence-only", action="store_true", help="capture the evidence pages and stop (check sources early)")
+    ap.add_argument("--part", default="", help="K/N: render only the K-th of N equal frame ranges, video only (a 4K short is "
+                    "split across runners; --mux joins the parts)")
+    ap.add_argument("--mux", default="", help="a video made by joining the parts: add the sound bed and the voice, and stop")
     a = ap.parse_args()
     spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
     global JOB_DIR, W, H, S
@@ -545,10 +572,21 @@ def main():
     if spec.get("cuts"):          # [[a, b], ...] source seconds to drop; every other time in the spec is output time
         src, start, end = cut_source(src, start, end, spec["cuts"], work)
     dur = end - start
+    if a.mux:                     # the parts are rendered: sound only
+        n = int(round(dur * FPS))
+        mux(spec, Path(a.mux), src, start, n, work, a.out)
+        return
     clip = a.preview or dur
     n = int(round(clip * FPS))
+    # every part keys with the same matte and framing: the probes always span the whole short
+    probe_t = [start + x for x in np.linspace(0.2, max(0.2, clip - 0.2), 12)]
+    part_t0 = 0.0
+    if a.part:
+        k, parts = (int(x) for x in a.part.split("/"))
+        i0, i1 = (k - 1) * n // parts, k * n // parts
+        part_t0, n = i0 / FPS, i1 - i0
+        a.gfx_offset += part_t0
     print(f"{n} frames", flush=True)
-    probe_t = [start + x for x in np.linspace(0.2, max(0.2, clip - 0.2), min(n, 12))]
     K = float(spec.get("presenter", {}).get("src_res", 1.25)) * S   # decode above 1080p so he is never upscaled
     probes = [frame_at(src, t, K) for t in probe_t]
     fh, fw = probes[0].shape[:2]
@@ -626,7 +664,7 @@ def main():
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
              "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16" if S <= 1 else "12", "-pix_fmt", "yuv420p", str(raw)],
             stdin=subprocess.PIPE)
-        src_frames = read_segment(src, start, clip, K, (cw, x0)); next(src_frames)
+        src_frames = read_segment(src, start + part_t0, n / FPS + 0.5, K, (cw, x0)); next(src_frames)
         x0_full, x0 = x0, 0
         RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
         ech = int(round(float(pl.get("edge_choke", 2)) * S))
@@ -753,26 +791,9 @@ def main():
     if stills:
         print("stills written"); return
 
-    bed = work / "bed.wav"
-    sound_bed(spec, n / FPS, bed)
-    voice_gain = float(spec.get("mix", {}).get("bed_db", -4))
-    fo = 0.04 if spec.get("loop") else 0.3     # a loop ends on a word that runs into the opening: no fade
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
-                        "-i", str(src), "-i", str(bed),
-                        "-filter_complex",
-                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,aresample=48000,asplit[v][vs];"
-                        f"[2:a]volume={voice_gain}dB[b];"
-                        "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
-                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
-                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
-                        "-map", "0:v", "-map", "[a]",
-                        # delivery encode: streams as it plays (faststart) at a bitrate players and YouTube expect
-                        "-c:v", "libx264", "-preset", "slow", "-crf", "17" if S <= 1 else "15",
-                        "-maxrate", "16M" if S <= 1 else "60M", "-bufsize", "32M" if S <= 1 else "120M",
-                        "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                        "-ac", "2", "-t", f"{n / FPS:.3f}", a.out], capture_output=True)
-    if p.returncode:
-        die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")
+    if a.part:                    # one part of a split render: the video only; --mux adds the sound
+        shutil.copy(raw, a.out); print("part done"); return
+    mux(spec, raw, src, start, n, work, a.out)
     print("done")
 
 
