@@ -206,6 +206,8 @@ def gemini_takes(clips: list[Path], work: Path, sync: dict, limit: float | None,
     cuts land in pauses); stretches closer than `join` seconds are one take (a breath inside a sentence).
     Gemini then writes the text of each take, several takes per request, told exactly how many to expect,
     so no stretch of speech can be lost or get another take's text."""
+    if not os.environ.get("GEMINI_API_KEY", "").strip():
+        raise StageError("no GEMINI_API_KEY (Whisper is used)")
     from faster_whisper.vad import VadOptions, get_speech_timestamps
     from . import transcribe, brandkit
     gloss = transcribe.GLOSSARY + brandkit.glossary()
