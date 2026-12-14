@@ -62,6 +62,17 @@ jobs:
             echo done; exit 0
           fi
           rclone copyto "gdrive:$STUDIO_ROOT/$S" source.media -q
+          # a separate voice recording (spec "voice", synced by "voice_offset": voice time = video time + offset)
+          # replaces the camera's sound before the render
+          VO="$(python -c 'import json;print(json.load(open("spec.json")).get("voice",""))')"
+          if [ -n "$VO" ]; then
+            echo "::add-mask::$VO"
+            rclone copyto "gdrive:$STUDIO_ROOT/$VO" voice.media -q
+            OFF="$(python -c 'import json;print(float(json.load(open("spec.json")).get("voice_offset",0)))')"
+            AF="$(python -c "o=$OFF;print(f'adelay={-o*1000:.0f}:all=1' if o<0 else f'atrim=start={o:.3f},asetpts=PTS-STARTPTS')")"
+            ffmpeg -v error -y -i source.media -i voice.media -map 0:v:0 -map 1:a:0 -af "$AF" -c:v copy -c:a pcm_s16le -ar 48000 -shortest source.mov
+            mv source.mov source.media
+          fi
           rclone copy "gdrive:$STUDIO_ROOT/00_Brand/archive" 00_Brand/archive -q
           if [ -n "$ST" ]; then
             python scripts/case_short.py spec.json source.media "out/$J.mp4" --work work --job-dir jobin --stills "$ST" > log.txt 2>&1 || { echo "stills failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/stills_log.txt" -q; exit 1; }

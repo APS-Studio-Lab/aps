@@ -27,6 +27,7 @@ from studio_post.look import Finisher, relight  # noqa: E402
 from studio_post.util import FPS, REPO, Browser  # noqa: E402
 
 W, H = 1080, 1920
+S = 1.0   # output scale over the 1080x1920 layout: 2 = a true 2160x3840 (4K) render, set by spec "out_scale"
 TEMPLATE = REPO / "graphics" / "shorts" / "case.html"
 SR = 48000
 
@@ -308,7 +309,7 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
 
 
 def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.0, only=None):
-    page = br.browser.new_page(viewport={"width": W, "height": H})
+    page = br.browser.new_page(viewport={"width": int(round(W / S)), "height": int(round(H / S))}, device_scale_factor=S)
     page.goto(html.as_uri())
     page.wait_for_timeout(1200)
     for i in range(n):
@@ -316,7 +317,8 @@ def frames_of(br: Browser, html: Path, n: int, transparent: bool, t0: float = 0.
             yield None; continue
         page.evaluate(f"window.render({t0 + i / FPS})")
         buf = page.screenshot(type="png", omit_background=transparent)
-        yield cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_UNCHANGED)
+        im = cv2.imdecode(np.frombuffer(buf, np.uint8), cv2.IMREAD_UNCHANGED)
+        yield im if im.shape[:2] == (H, W) else cv2.resize(im, (W, H), interpolation=cv2.INTER_CUBIC)
     page.close()
 
 
@@ -510,7 +512,9 @@ def main():
     ap.add_argument("--evidence-only", action="store_true", help="capture the evidence pages and stop (check sources early)")
     a = ap.parse_args()
     spec = json.loads(Path(a.spec).read_text(encoding="utf-8"))
-    global JOB_DIR
+    global JOB_DIR, W, H, S
+    S = float(os.environ.get("OUT_SCALE") or spec.get("out_scale", 1.0))
+    W, H = int(round(1080 * S / 2)) * 2, int(round(1920 * S / 2)) * 2
     JOB_DIR = Path(a.job_dir).resolve()
     if a.evidence_only:
         work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
@@ -545,7 +549,7 @@ def main():
     n = int(round(clip * FPS))
     print(f"{n} frames", flush=True)
     probe_t = [start + x for x in np.linspace(0.2, max(0.2, clip - 0.2), min(n, 12))]
-    K = float(spec.get("presenter", {}).get("src_res", 1.25))   # decode above 1080p so he is never upscaled
+    K = float(spec.get("presenter", {}).get("src_res", 1.25)) * S   # decode above 1080p so he is never upscaled
     probes = [frame_at(src, t, K) for t in probe_t]
     fh, fw = probes[0].shape[:2]
     samples = np.stack([cv2.resize(f, (640, 360) if fw > fh else (360, 640), interpolation=cv2.INTER_AREA)
@@ -575,10 +579,10 @@ def main():
         die("no presenter found in the green-screen matte")
     cx = int(np.median(xs)); top = int(np.percentile(ys, 0.5))
     pl = spec.get("presenter", {})
-    head_y = int(pl.get("head_y", 780))
+    head_y = int(round(float(pl.get("head_y", 780)) * S))
     # at least big enough that his body runs off the bottom of the frame
     kk = fh / 1920 if fh > fw else fh / 1080                    # how much bigger than the 1080p working frame
-    scale = max(float(pl.get("scale", 1.25)) / kk, (H - head_y + 4) / (fh - cut - top))
+    scale = max(float(pl.get("scale", 1.25)) * S / kk, (H - head_y + 4) / (fh - cut - top))
     print(f"presenter scale {scale:.3f}", flush=True)
     cw = min(fw, int(round(W / scale))); x0 = int(np.clip(cx - cw // 2, 0, fw - cw))
     sh = int(round(fh * scale)); dy = head_y - int(round(top * scale))
@@ -586,8 +590,8 @@ def main():
         die("presenter does not reach the bottom of the frame: raise presenter.scale or head_y")
     face = (W / 2, head_y + 0.13 * sh)                  # punch-in centre: the eye line
     zmax = max([p["z"] for p in spec.get("punches", [])] + [1.0])
-    safe_y = face[1] - (face[1] - head_y) * zmax - 24     # paper never crosses the top of the head, even punched in
-    spec["layout"] = {"eye_y": face[1], "safe_y": safe_y}
+    safe_y = face[1] - (face[1] - head_y) * zmax - 24 * S     # paper never crosses the top of the head, even punched in
+    spec["layout"] = {"eye_y": face[1] / S, "safe_y": safe_y / S}   # the page lays out in 1080-wide CSS px
     look = pl.get("look", {})
     gain = np.float32(look.get("gain", 0.92)); warmth = float(look.get("warmth", 0.05))
     glow, rim, wrap = float(pl.get("glow", 0.55)), float(pl.get("rim", 0.6)) * float(pl.get("rim_scale", 0.5)), float(pl.get("wrap", 0.35))
@@ -620,19 +624,19 @@ def main():
         raw = work / "video.mp4"
         ff = None if stills else subprocess.Popen(
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS),
-             "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", str(raw)],
+             "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "16" if S <= 1 else "12", "-pix_fmt", "yuv420p", str(raw)],
             stdin=subprocess.PIPE)
         src_frames = read_segment(src, start, clip, K, (cw, x0)); next(src_frames)
         x0_full, x0 = x0, 0
         RS = cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC
-        ech = int(pl.get("edge_choke", 2))
+        ech = int(round(float(pl.get("edge_choke", 2)) * S))
         soften = float(os.environ.get("SOFTEN") or pl.get("soften", 0.0))
         # "episode" look: the same colour work as the episode renderer (skin target, lamp relight, soft set,
         # film finish), so shorts and episodes read as one photographed world
         ep = (os.environ.get("LOOK") or look.get("mode", "episode")) == "episode"
         if ep:
             fin = Finisher(W, H)
-            dim = float(look.get("set_dim", 0.55)); bgb = float(look.get("set_blur", 3.0))
+            dim = float(look.get("set_dim", 0.55)); bgb = float(look.get("set_blur", 3.0)) * S
             wrap, rim, glow = 0.08, 0.35, 0.45
             hw = []
             for r in range(top, min(fh, top + int(0.12 * fh))):
@@ -655,7 +659,7 @@ def main():
                 b = b * dim + 255 * (1 - dim) * (b / 255) ** 4   # darker room, but the bulb still burns
             al = keyer.alpha(fr, x0_full, fw) * band
             if ech:  # eat the phone's dark sharpening halo around the head and shoulders
-                al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8)
+                al = cv2.GaussianBlur(cv2.erode(al, EK), (0, 0), 0.8 * S)
             if ep:
                 fg = despill(fr.astype(np.float32) / 255)
                 fg = np.clip(relight(fg, al, rcx, rcy, fwf, "left"), 0, 1)
@@ -676,7 +680,7 @@ def main():
             else:
                 fg = grade(despill(fr.astype(np.float32) / 255), exposure=float(look.get("exposure", 1.05)), warmth=warmth)
             if soften:  # a diffusion-filter look, like a soft front light: smooths the phone's crunchy sharpening
-                sm = cv2.ximgproc.guidedFilter(fg, fg, 5, 2e-3)
+                sm = cv2.ximgproc.guidedFilter(fg, fg, int(round(5 * S)), 2e-3)
                 fg = fg + soften * (sm - fg)
                 lum0 = fg.mean(axis=2, keepdims=True)
                 fg = np.clip(fg + 0.10 * soften * (1 - lum0) ** 3, 0, 1)   # open the shadows under the eyes a little
@@ -709,20 +713,20 @@ def main():
             halo = np.clip(halo * 1.5, 0, 1)
             b = b * (1 + glow * 0.9 * halo[..., None] * WARM) + glow * 26 * halo[..., None] * WARM
             # light wrap: the blurred set bleeds onto his edges; rim: a thin warm edge light
-            edge = cv2.GaussianBlur(1 - A, (0, 0), 1.6)[..., None] * A[..., None]   # thin: a wide wrap blurs his outline
-            bb = cv2.GaussianBlur(b, (0, 0), 12)
+            edge = cv2.GaussianBlur(1 - A, (0, 0), 1.6 * S)[..., None] * A[..., None]   # thin: a wide wrap blurs his outline
+            bb = cv2.GaussianBlur(b, (0, 0), 12 * S)
             C = C * (1 - wrap * edge) + bb * wrap * edge
-            inner = cv2.GaussianBlur(1 - A, (0, 0), 1.8)[..., None] * A[..., None]
+            inner = cv2.GaussianBlur(1 - A, (0, 0), 1.8 * S)[..., None] * A[..., None]
             C = C + inner * rim * 255 * WARM * (0.25 + C / 255)
             if ep:  # green-yellow spill that survives on thin edges (fingers, wrists): take its colour out
-                eb = (cv2.GaussianBlur(1 - A, (0, 0), 2.5) * A)[..., None] * 2.2
+                eb = (cv2.GaussianBlur(1 - A, (0, 0), 2.5 * S) * A)[..., None] * 2.2
                 lc = C.mean(axis=2, keepdims=True)
                 C = C + np.clip(eb, 0, 1) * (lc * (SKIN_PRE / SKIN_PRE.mean()) - C)
             if ep:  # green bounce from the screen on bare arms turns yellow under warm light: calm those yellows
                 hsv = cv2.cvtColor(np.clip(C, 0, 255).astype(np.uint8), cv2.COLOR_BGR2HSV).astype(np.float32)
                 yel = np.clip((hsv[..., 1] / 255 - 0.22) / 0.18, 0, 1) * np.clip((hsv[..., 0] - 15.5) / 2.5, 0, 1) \
                     * (hsv[..., 0] < 45) * np.clip((hsv[..., 2] / 255 - 0.35) / 0.2, 0, 1)
-                yel = cv2.GaussianBlur(yel.astype(np.float32), (0, 0), 3)[..., None] * A[..., None]
+                yel = cv2.GaussianBlur(yel.astype(np.float32), (0, 0), 3 * S)[..., None] * A[..., None]
                 lc = C.mean(axis=2, keepdims=True) * (SKIN_PRE / SKIN_PRE.mean())   # into the face's own skin colour
                 C = C + 0.9 * yel * (lc - C)
             o = b * (1 - A[..., None]) + C * A[..., None]
@@ -763,7 +767,8 @@ def main():
                         f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
                         "-map", "0:v", "-map", "[a]",
                         # delivery encode: streams as it plays (faststart) at a bitrate players and YouTube expect
-                        "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-maxrate", "16M", "-bufsize", "32M",
+                        "-c:v", "libx264", "-preset", "slow", "-crf", "17" if S <= 1 else "15",
+                        "-maxrate", "16M" if S <= 1 else "60M", "-bufsize", "32M" if S <= 1 else "120M",
                         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                         "-ac", "2", "-t", f"{n / FPS:.3f}", a.out], capture_output=True)
     if p.returncode:
