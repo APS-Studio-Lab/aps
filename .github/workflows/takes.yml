@@ -42,7 +42,7 @@ jobs:
           S: "${{ inputs.script }}"
           M: "${{ inputs.mode }}"
           MAXM: "${{ inputs.max_minutes }}"
-          GEMINI_API_KEY: "${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}"
+          # no Gemini key here: takes are transcribed with Whisper on the runner (no paid API)
         run: |
           set -u
           echo "::add-mask::$F"
