@@ -13,6 +13,7 @@ quality, which then goes through the normal pipeline (edit.mode: keep).
 """
 from __future__ import annotations
 
+import os
 import argparse
 import json
 import re
