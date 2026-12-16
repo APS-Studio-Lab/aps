@@ -448,7 +448,10 @@ def main(argv=None):
             bg_v = br.render_html(fill("background.html", W=1080, H=1920, PX="50%", PY="38%", LINE_BOTTOM=420,
                                        BOKEH=_bokeh(1080, 1920, 8, seed + 2)), work / "bg_v.png", 1080, 1920)
         head = short.get("headline", ["", ""]) + ["", ""]
+        # headline_size: [white line, gold line] in px (default 96 each); headline_top: px from the top; tag "" hides the pill
+        hs = (list(short.get("headline_size", [96, 96])) * 2)[:2]
         overlay = br.render_html(fill("short_overlay.html", TAG=short.get("tag", ""), LINE1=head[0], LINE2=head[1],
+                                      SIZE1=int(hs[0]), SIZE2=int(hs[1]), TOP=int(short.get("headline_top", 150)),
                                       BRAND=brandkit.name()), work / "overlay_v.png", 1080, 1920, transparent=True)
         cutaways, slides = [], []
         for i, c in enumerate(cfg.get("cutaways", []) + cfg.get("inserts", []) + cfg.get("overlays", [])):

@@ -23,6 +23,7 @@ retakes:
 short:
   tag: "UBER · مدرسة القوة"
   headline: ["القوة اللي بنته", "هي اللي هدّته"]
+  # headline_size: [120, 170]   # px of the white and the gold line (default 96 each); headline_top: 150; tag: "" hides the pill
 
 captions:
   enabled: true

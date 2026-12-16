@@ -1,9 +1,10 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Cairo;src:url(${FONTS}/Cairo-Black.ttf)}@font-face{font-family:Tajawal;src:url(${FONTS}/Tajawal-Bold.ttf)}
 *{margin:0;padding:0}html,body{width:1080px;height:1920px;background:transparent;overflow:hidden}
-.top{position:absolute;top:150px;width:100%;text-align:center;direction:rtl}
+.top{position:absolute;top:${TOP}px;width:100%;text-align:center;direction:rtl}
 .tag{display:inline-block;font:700 36px/1 Tajawal;color:#0a0a0a;background:#f5b400;padding:14px 26px 10px;border-radius:8px}
-.l{font:900 96px/1.22 Cairo;color:#fff;text-shadow:0 6px 18px rgba(0,0,0,.6)}
+.l{font:900 96px/1.16 Cairo;color:#fff;white-space:nowrap;text-shadow:0 5px 0 rgba(0,0,0,.35),0 12px 34px rgba(0,0,0,.8),0 0 70px rgba(5,11,8,.95)}
+.tag:empty{display:none}
 .y{color:#f5b400}
 .bot{position:absolute;bottom:90px;width:100%;text-align:center;font:700 34px Tajawal;color:#f5b400;direction:rtl;text-shadow:0 2px 10px rgba(0,0,0,.8)}
-</style></head><body><div class="top"><div class="tag">${TAG}</div><div class="l" style="margin-top:28px">${LINE1}</div><div class="l y">${LINE2}</div></div><div class="bot">${BRAND}</div></body></html>
+</style></head><body><div class="top"><div class="tag">${TAG}</div><div class="l" style="margin-top:28px;font-size:${SIZE1}px">${LINE1}</div><div class="l y" style="font-size:${SIZE2}px">${LINE2}</div></div><div class="bot">${BRAND}</div></body></html>
