@@ -504,25 +504,36 @@ def sound_bed(spec: dict, dur: float, out: Path) -> None:
 
 # ---------------------------------------------------------------- main
 def mux(spec: dict, raw: Path, src: Path, start: float, n: int, work: Path, out: str) -> None:
-    """Voice (levelled) over the sound bed, ducked under the voice, onto the finished picture: the delivery file."""
+    """Voice (levelled) over the sound bed, ducked under the voice, onto the finished picture: the delivery file.
+    spec "audio_end" (source seconds, default the spec's end) lets the last word finish past the last rendered
+    frame, and "tail_s" (default 0.4) adds a beat of silence after it; the picture holds its last frame meanwhile,
+    and the fade-out only touches that silence, never the word."""
+    vid = n / FPS
+    a_end = float(spec.get("audio_end", start + vid)) - start
+    tail = float(spec.get("tail_s", 0.4 if not spec.get("loop") else 0.0))
+    total = max(vid, a_end) + tail
     bed = work / "bed.wav"
-    sound_bed(spec, n / FPS, bed)
+    sound_bed(spec, total, bed)
     voice_gain = float(spec.get("mix", {}).get("bed_db", -4))
-    fo = 0.04 if spec.get("loop") else 0.3     # a loop ends on a word that runs into the opening: no fade
-    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{n / FPS:.3f}",
+    fo = 0.04 if spec.get("loop") else max(0.04, min(0.3, tail))
+    hold = total - vid
+    vf = f"tpad=stop_mode=clone:stop_duration={hold:.3f}" if hold > 0.001 else "null"
+    p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-ss", f"{start:.3f}", "-t", f"{a_end:.3f}",
                         "-i", str(src), "-i", str(bed),
                         "-filter_complex",
-                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,aresample=48000,asplit[v][vs];"
+                        f"[0:v]{vf}[vo];"
+                        "[1:a]aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-15:TP=-2:LRA=9,aresample=48000,"
+                        f"apad=whole_dur={total:.3f},asplit[v][vs];"
                         f"[2:a]volume={voice_gain}dB[b];"
                         "[b][vs]sidechaincompress=threshold=0.04:ratio=4:attack=20:release=350[bd];"
-                        "[v][bd]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
-                        f"afade=t=in:d=0.04,afade=t=out:st={n / FPS - fo:.3f}:d={fo}[a]",
-                        "-map", "0:v", "-map", "[a]",
+                        "[v][bd]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,"
+                        f"afade=t=in:d=0.04,afade=t=out:st={total - fo:.3f}:d={fo}[a]",
+                        "-map", "[vo]", "-map", "[a]",
                         # delivery encode: streams as it plays (faststart) at a bitrate players and YouTube expect
                         "-c:v", "libx264", "-preset", "slow", "-crf", "17" if S <= 1 else "15",
                         "-maxrate", "16M" if S <= 1 else "60M", "-bufsize", "32M" if S <= 1 else "120M",
                         "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                        "-ac", "2", "-t", f"{n / FPS:.3f}", out], capture_output=True)
+                        "-ac", "2", "-t", f"{total:.3f}", out], capture_output=True)
     if p.returncode:
         die(f"muxing failed: {p.stderr.decode(errors='replace')[-400:]}")
 
