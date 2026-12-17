@@ -24,9 +24,7 @@ def _expand(items):
             yield it; continue
         words, _, n = it[7:].partition("|")
         q = {"action": "query", "list": "search", "srnamespace": 6, "srsearch": words, "srlimit": int(n or 8), "format": "json"}
-        with urllib.request.urlopen(urllib.request.Request(
-                "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), headers=UA), timeout=60) as r:
-            for h in json.load(r)["query"]["search"]:
+        for h in json.loads(get("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), 60))["query"]["search"]:
                 if h["title"].lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")):
                     yield h["title"]
 for k, item in enumerate(_expand(sys.argv[2:]), 1):
@@ -35,9 +33,10 @@ for k, item in enumerate(_expand(sys.argv[2:]), 1):
          "iiprop": "url|extmetadata", "iiurlwidth": 3000}
     if page:
         q["iiurlparam"] = f"page{page}-3000px"
-    with urllib.request.urlopen(urllib.request.Request(
-            "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), headers=UA), timeout=60) as r:
-        ii = next(iter(json.load(r)["query"]["pages"].values()))["imageinfo"][0]
+    try:
+        ii = next(iter(json.loads(get("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), 60))["query"]["pages"].values()))["imageinfo"][0]
+    except Exception as e:
+        print(f"item {k}: lookup failed ({e})"); continue
     lic = ii["extmetadata"].get("LicenseShortName", {}).get("value", "")
     art = re.sub(r"<[^>]+>", "", ii["extmetadata"].get("Artist", {}).get("value", "")).strip()
     if not FREE.match(lic.strip()):
