@@ -241,6 +241,11 @@ def _preflight(cfg: dict, base: Path, work: Path) -> None:
             missing.append(f"evidence {i}: needs url, pdf or image of the real page")
         if c.get("insert") == "evidence" and c.get("image") and not _path(c["image"], base).exists():
             missing.append(f"evidence {i}: file not found: {c['image']}")
+        elif c.get("insert") == "evidence" and c.get("image") and "aspect" not in c and not str(c["image"]).startswith("http"):
+            import cv2  # an archive photo or scan keeps its own shape on the sheet (print area is 90% x 82%)
+            im = cv2.imread(str(_path(c["image"], base)))
+            if im is not None:
+                c["aspect"] = (im.shape[1] / im.shape[0]) * 0.82 / 0.90
         if c.get("insert") == "evidence" and c.get("pdf") and not str(c["pdf"]).startswith("http"):
             if not _path(c["pdf"], base).exists():
                 missing.append(f"evidence {i}: file not found: {c['pdf']}")
