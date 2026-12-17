@@ -311,7 +311,7 @@ def main(argv=None):
     _preflight(cfg, base, work)   # namecard photos and evidence sources: stop in seconds, not after an hour
 
     print("[1/7] mezzanine (tone-map, 30 fps)", flush=True)
-    mezz = ingest.make_mezzanine(video, work / "mezz.mp4", report)
+    mezz = ingest.make_mezzanine(video, work / "mezz.mp4", report, (cfg.get("inputs") or {}).get("crop"))
     n_frames = int(ingest.ffprobe(mezz)["streams"][0]["nb_frames"])
     duration = n_frames / FPS
 

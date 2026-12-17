@@ -15,14 +15,18 @@ TONEMAP = {
 }
 
 
-def make_mezzanine(video: Path, out: Path, report: dict) -> Path:
+def make_mezzanine(video: Path, out: Path, report: dict, crop=None) -> Path:
+    """crop: [x, y, w, h] as fractions of the frame, for exports that carry a black border (keep w/h at 16:9)."""
     info = ffprobe(video)
     vs = video_stream(info)
     transfer = vs.get("color_transfer", "unknown")
     chain = [f"fps={FPS}"]
     if transfer in TONEMAP:
         chain.append(TONEMAP[transfer])
-    if (vs["width"], vs["height"]) != (1920, 1080):
+    if crop:
+        x, y, w, h = (float(v) for v in crop)
+        chain.append(f"crop=trunc(iw*{w}/2)*2:trunc(ih*{h}/2)*2:trunc(iw*{x}):trunc(ih*{y})")
+    if crop or (vs["width"], vs["height"]) != (1920, 1080):
         chain.append("scale=1920:1080:flags=lanczos")  # every later stage works on 1080p frames (a 4K mezzanine broke compose)
     chain.append("format=yuv420p")
     run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vf", ",".join(chain), "-an",

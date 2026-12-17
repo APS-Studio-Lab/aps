@@ -1,6 +1,7 @@
 # Drop this file as job.yaml next to the footage in Drive: <studio folder>/01_Inbox/<job>/
 job: uber_ep5_power_sample
 inputs:
+  # crop: [0.055, 0.105, 0.89, 0.89]   # x, y, w, h fractions: cut a black export border (keep 16:9)
   video: uber_greenscreen_3min.mov     # relative to this file
   voice: E5-Voice.m4a                  # optional lapel recording; synced automatically
 
