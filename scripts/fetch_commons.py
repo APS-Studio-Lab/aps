@@ -7,7 +7,17 @@ from pathlib import Path
 UA = {"User-Agent": "studio-post/1.0 (brand kit fetch)"}
 FREE = re.compile(r"^(cc0|public domain|pd|no restrictions|cc[ -]by(-sa)?[ -]\d(\.\d)?)", re.I)  # "No restrictions" = Flickr Commons, pre-1929 works
 out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-import hashlib
+import hashlib, time, urllib.error
+def get(url, timeout=120):
+    """GET with backoff: Commons answers 429 when files are pulled too fast."""
+    for k in range(6):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or k == 5:
+                raise
+            time.sleep(int(e.headers.get("Retry-After") or 0) or 10 * (k + 1))
 def _expand(items):
     for it in items:
         if not it.startswith("search:"):
@@ -33,7 +43,11 @@ for k, item in enumerate(_expand(sys.argv[2:]), 1):
     if not FREE.match(lic.strip()):
         print(f"item {k}: licence not free, skipped"); continue
     url = ii.get("thumburl") or ii["url"]
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r:
-        (out / f"commons_{hashlib.md5(title.encode()).hexdigest()[:8]}.jpg").write_bytes(r.read())
+    try:
+        data = get(url)
+    except Exception as e:  # one bad file must not lose the others
+        print(f"item {k}: download failed ({e})"); continue
+    (out / f"commons_{hashlib.md5(title.encode()).hexdigest()[:8]}.jpg").write_bytes(data)
+    time.sleep(3)
     (out / f"commons_{hashlib.md5(title.encode()).hexdigest()[:8]}.txt").write_text(f"{title} page {page or 1}\nlicence: {lic}\nauthor: {art}\nsource: {ii['descriptionurl']}\n")
     print(f"item {k}: ok")
