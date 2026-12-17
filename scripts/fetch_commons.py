@@ -24,9 +24,20 @@ def _expand(items):
             yield it; continue
         words, _, n = it[7:].partition("|")
         q = {"action": "query", "list": "search", "srnamespace": 6, "srsearch": words, "srlimit": int(n or 8), "format": "json"}
-        for h in json.loads(get("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), 60))["query"]["search"]:
-                if h["title"].lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")):
-                    yield h["title"]
+        res = {}
+        for k in range(4):
+            time.sleep(3 * (k + 1))
+            try:
+                res = json.loads(get("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(q), 60))
+            except Exception as e:
+                res = {"error": str(e)}
+            if "query" in res:
+                break
+        if "query" not in res:
+            print(f"search failed: {str(res.get('error'))[:120]}"); continue
+        for h in res["query"]["search"]:
+            if h["title"].lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")):
+                yield h["title"]
 for k, item in enumerate(_expand(sys.argv[2:]), 1):
     title, _, page = item.partition("|")
     q = {"action": "query", "titles": title, "prop": "imageinfo", "format": "json",
