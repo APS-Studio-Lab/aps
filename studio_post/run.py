@@ -595,8 +595,11 @@ def main(argv=None):
             vc = vcodec[2:] if post else ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
             breaks.splice(joined, master_wav, spl, tag, w_, h_, out, vc, post)
         else:
+            # Bound the audio by the edit timeline. With unbounded apad, -shortest
+            # can leave trailing AAC packets while the 4K encoder flushes.
+            audio_filter = f"apad,atrim=duration={len(frames) / FPS:.9f}"
             run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(master_wav),
-                 "-map", "0:v", "-map", "1:a"] + vcodec + ["-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest",
+                 "-map", "0:v", "-map", "1:a"] + vcodec + ["-af", audio_filter, "-c:a", "aac", "-b:a", "192k",
                  "-movflags", "+faststart", str(out)])
         outputs[out.name.replace(f"{name}_", "")] = out
 
