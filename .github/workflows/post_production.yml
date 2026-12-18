@@ -20,6 +20,8 @@ env:
 
 jobs:
   render:
+    # Keep review branches away from the production inbox.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -62,7 +64,12 @@ jobs:
           rclone lsd "gdrive:$STUDIO_ROOT" >/dev/null
 
       - name: Render next job
+        id: render_step
         env:
           CHROME_PATH: /usr/bin/google-chrome
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-        run: scripts/drive_job.sh "${{ github.event.inputs.job }}"
+          APS_JOB: ${{ github.event.inputs.job }}
+        run: scripts/drive_job.sh "$APS_JOB"
+      - name: Drive delivery verified v1
+        if: steps.render_step.outputs.verified == 'true'
+        run: echo "Output checksums matched. Editorial review pending."
