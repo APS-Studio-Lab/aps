@@ -437,4 +437,28 @@ const DIAGRAMS = {
     }
     return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .5));
   },
+  // a few questions, each answered for the case in hand (beats q0,a0,q1,a1,...; optional closing line, beat close)
+  answers(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [];
+    S.push(...heading(W, V, D, D.title || "", D.title_en || "", .1, V ? 200 : 100));
+    const rows = D.rows || [], top = V ? 470 : 270, gap = V ? 330 : 205;
+    let last = .5;
+    rows.forEach((r, i) => {
+      const y = top + i * gap;
+      const tq = Math.max(T(D, `q${i}`, .6 + i * 2), last); last = tq + .3;
+      S.push({ k: "text", x: V ? W - 70 : W * .82, y, s: "؟", size: V ? 70 : 62, red: true, anchor: "start", t: tq });
+      S.push({ k: "text", x: V ? W - 120 : W * .80, y, s: r.q, size: V ? 44 : 50, anchor: "end", t: tq + .05 });
+      const ta = Math.max(T(D, `a${i}`, tq + 1.5), last); last = ta + .3;
+      S.push({ k: "line", p: V ? [W - 150, y + 40, 150, y + 40] : [W * .80, y + 42, W * .22, y + 42], t: ta, dur: .45, w: 2, dim: true });
+      S.push({ k: "text", x: V ? W - 150 : W * .76, y: y + (V ? 110 : 102), s: r.a, size: V ? 42 : 46, red: true, anchor: "end", t: ta + .2 });
+    });
+    const tc = T(D, "close", -1);
+    if (tc >= 0 && D.close) {
+      const yc = top + rows.length * gap + (V ? 40 : 20);
+      S.push({ k: "text", x: W / 2, y: yc, s: D.close, size: V ? 50 : 54, red: true, t: tc });
+      S.push({ k: "line", p: [W * .3, yc + 30, W * .7, yc + 30], t: tc + .4, dur: .45, red: true, w: 5 });
+    }
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .5));
+  },
 };
