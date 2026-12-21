@@ -53,7 +53,12 @@ code=$?
 set -e
 
 dest="$RENDERS/$JOB"
-rclone copy "work/$JOB/out" "$dest" -q || true
+if [ "$code" -eq 0 ]; then
+  if ! python3 scripts/verify_delivery.py "work/$JOB/out" "inbox/$JOB/job.yaml" "$dest" >>run.log 2>&1; then
+    echo "STOPPED: delivery or report verification failed"
+    code=1
+  fi
+fi
 rclone copyto run.log "$dest/run.log"
 rclone deletefile "$INBOX/$JOB/_live.txt" -q 2>/dev/null || true
 # keep the transcript with the episode so re-renders reuse it (no new Gemini calls)
@@ -64,6 +69,7 @@ if [ "$code" -eq 0 ]; then
   now_md5=$(rclone cat "$INBOX/$JOB/job.yaml" 2>/dev/null | md5sum | cut -d' ' -f1)
   if [ "$now_md5" = "$started_md5" ]; then
     rclone moveto "$INBOX/$JOB" "$ARCHIVE/$JOB"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "verified=true" >> "$GITHUB_OUTPUT"; fi
   else
     echo "A newer job.yaml is waiting in the inbox; not archived."
   fi
