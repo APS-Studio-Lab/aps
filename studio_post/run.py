@@ -438,8 +438,8 @@ def main(argv=None):
     if cap_cfg.get("enabled") and cap_cfg.get("words"):
         # hand-checked caption words timed on the SOURCE: move them onto the program timeline through the takes
         given, words, t_prog, used = cap_cfg["words"], [], 0.0, set()
-        for a, b in takes:
-            s0, s1 = a / FPS, (b + 1) / FPS
+        for ta, tb in takes:
+            s0, s1 = ta / FPS, (tb + 1) / FPS
             for w in given:
                 if s0 - 0.05 <= float(w["start"]) < s1 and id(w) not in used:
                     used.add(id(w))
