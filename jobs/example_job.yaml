@@ -74,3 +74,4 @@ joins:
 #   sentence_gap_s: 0.20  # pause kept between sentences
 #   sentence_break_s: 0.6 # an original pause this long counts as a sentence break
 # preview: {start_s: 0, end_s: 60}   # render only this window of the source, for a quick look
+# preview: {segments: [[17.35, 25.33], [38.83, 45.48]]}   # several hand-measured pieces of the source, joined in order (no snapping)

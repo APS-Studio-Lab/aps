@@ -339,6 +339,10 @@ def main(argv=None):
         report["edit"] = {"mode": "keep (pre-edited export)", "seconds": round(n_frames / FPS, 1)}
         mode = edit_cfg.get("tighten", "words")
         pv = cfg.get("preview")
+        if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
+            pv.setdefault("start_s", min(float(a) for a, _ in pv["segments"]))
+            pv.setdefault("end_s", max(float(b) for _, b in pv["segments"]))
+            pv["snap"] = False
         w0, w1 = (float(pv.get("start_s", 0)), float(pv.get("end_s", 60))) if pv else (0.0, n_frames / FPS)
         if mode == "words":  # cut the air between words and sentences, never into a word
             if pv and w0 > 0 and pv.get("snap", True):  # snap: false = the window's ends were measured by hand
@@ -356,14 +360,17 @@ def main(argv=None):
             report["edit"].update({"pauses_tightened_s": round(removed, 1),
                                    "seconds": round(sum(b - a + 1 for a, b in takes) / FPS, 1)})
         if pv:
-            cfg["preview"] = {"start_s": w0, "end_s": w1}
+            cfg["preview"] = {"start_s": w0, "end_s": w1, **({"segments": pv["segments"]} if pv.get("segments") else {})}
     else:
         takes = edit.speech_frames(program, edit_cfg, n_frames, track, report)
     pv = cfg.get("preview")
     if pv:  # render only a window of the source, for a quick look at the edit style
         f0, f1 = int(float(pv.get("start_s", 0)) * FPS), int(float(pv.get("end_s", 60)) * FPS)
-        takes = [(max(a, f0), min(b, f1)) for a, b in takes if b >= f0 and a <= f1]
-        report.setdefault("edit", {})["preview"] = f"{pv.get('start_s', 0):.1f}–{pv.get('end_s', 60):.1f} s of the source"
+        segs = [(int(round(float(a) * FPS)), int(round(float(b) * FPS)) - 1) for a, b in (pv.get("segments") or [])] or [(f0, f1)]
+        takes = [(max(a, s0), min(b, s1)) for s0, s1 in segs for a, b in takes if b >= s0 and a <= s1]
+        takes = [(a, b) for a, b in takes if b > a]
+        report.setdefault("edit", {})["preview"] = (" + ".join(f"{float(a):.2f}–{float(b):.2f}" for a, b in pv["segments"]) if pv.get("segments")
+                                                    else f"{pv.get('start_s', 0):.1f}–{pv.get('end_s', 60):.1f}") + " s of the source"
     _, master_wav = audio.cut_and_master(program, takes, work, edge_fade=0.06 if pv else 0.0)
 
     cap_cfg = cfg.get("captions", {"enabled": False})
@@ -428,6 +435,18 @@ def main(argv=None):
                            "large": sum(j["severity"] == "large" for j in join_list),
                            "short_segments": sum(j["short_segment"] for j in join_list),
                            "list": [f"{j['t']:.2f}s {j['severity']} ({j['treatment']})" for j in join_list]}
+    if cap_cfg.get("enabled") and cap_cfg.get("words"):
+        # hand-checked caption words timed on the SOURCE: move them onto the program timeline through the takes
+        given, words, t_prog, used = cap_cfg["words"], [], 0.0, set()
+        for a, b in takes:
+            s0, s1 = a / FPS, (b + 1) / FPS
+            for w in given:
+                if s0 - 0.05 <= float(w["start"]) < s1 and id(w) not in used:
+                    used.add(id(w))
+                    words.append({"w": w["w"], "start": max(0.0, float(w["start"]) - s0 + t_prog),
+                                  "end": min(float(w["end"]), s1) - s0 + t_prog})
+            t_prog += s1 - s0
+        report.setdefault("captions", {})["source"] = f"{len(words)} hand-checked words"
     if cap_cfg.get("enabled"):
         cap_entries = captions.render_captions(words, work / "captions")
     else:
