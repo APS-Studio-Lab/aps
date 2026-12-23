@@ -31,6 +31,7 @@ YUNET = HERE / "face_detection_yunet_2023mar.onnx"
 # SFace: cosine >= 0.363 is OpenCV's "same person" threshold; we demand more of the final image.
 SAME_PERSON = 0.363
 FINAL_MIN = 0.60
+CHECK_MIN = 0.70        # a generated face must score this against the real photo to pass the check
 MAX_ALIGN_ERR = 0.12    # mean landmark residual after alignment, as a share of the eye distance
 MAX_YAW_GAP = 0.18
 MAX_MOUTH_GAP = 0.12     # mouth width difference in eye distances: the expression must stay the photo one      # head-turn difference (nose offset / eye distance) between scene and reference
@@ -298,7 +299,7 @@ def load_refs(folder: Path) -> dict[str, dict]:
     return refs
 
 
-def lock(scene_path: Path, refs: dict, ident: Identity, ref_name: str | None = None) -> tuple[np.ndarray | None, dict]:
+def lock(scene_path: Path, refs: dict, ident: Identity, ref_name: str | None = None, swap: bool = False) -> tuple[np.ndarray | None, dict]:
     scene = cv2.imread(str(scene_path), cv2.IMREAD_COLOR)
     rep: dict = {"scene": scene_path.name}
     if scene is None:
@@ -332,6 +333,13 @@ def lock(scene_path: Path, refs: dict, ident: Identity, ref_name: str | None = N
     if gap > MAX_YAW_GAP:
         rep["error"] = f"head turned differently from {name} (gap {gap:.2f}); regenerate from that photo"
         return None, rep
+    if not swap:
+        # check only: the generated image passes through untouched when its face scores as the real photo
+        if rep["before"] is None or rep["before"] < CHECK_MIN:
+            rep["error"] = f"face does not score as {name} ({rep['before']}; need {CHECK_MIN}); regenerate"
+            return None, rep
+        rep["ok"] = True
+        return scene, rep
     mgap = abs(mouth_width(fs) - mouth_width(r["face"]))
     rep["mouth_gap"] = round(mgap, 3)
     if mgap > MAX_MOUTH_GAP:

@@ -7,7 +7,9 @@ Reference photos: 00_Brand/photos/cutouts (despilled cut-outs), falling back to 
 
 Output: <out>/<key>.jpg (1280x720, words on), <key>_clean.png (full size, face locked, no words),
 qc_sheet.jpg (generated | locked | real photo, per design) and facelock_report.json.
-A design whose face cannot be locked is NOT output: the report says why and what to regenerate.
+mode: check (default) scores the generated face against the real photo and passes the image through untouched
+when it scores as the presenter; mode: swap replaces the whole head with the real one (experimental).
+A design whose face does not pass is NOT output: the report says why and what to regenerate.
 """
 from __future__ import annotations
 
@@ -73,7 +75,7 @@ def main(argv=None):
             if src is None:
                 rep = {"key": key, "error": "generated image not found"}
             else:
-                img, rep = facelock.lock(src, refs, ident, d.get("ref"))
+                img, rep = facelock.lock(src, refs, ident, d.get("ref"), swap=spec.get("mode") == "swap")
                 rep["key"] = key
                 if img is not None:
                     clean = a.out / f"{key}_clean.png"
