@@ -474,6 +474,13 @@ def main(argv=None):
         head = short.get("headline", ["", ""]) + ["", ""]
         # headline_size: [white line, gold line] in px (default 96 each); headline_top: px from the top; tag "" hides the pill
         hs = (list(short.get("headline_size", [96, 96])) * 2)[:2]
+        el = short.get("end_line")  # a line over the last seconds that sends viewers to the full episode; keeps the loop
+        if el:
+            txt = el["text"] if isinstance(el, dict) else str(el)
+            secs = float(el.get("seconds", 3)) if isinstance(el, dict) else 3.0
+            png = br.render_html(fill("end_line.html", TEXT=txt), work / "end_line.png", 1080, 140, transparent=True)
+            dur = len(frames) / FPS
+            cap_entries.append({"start_s": max(0.0, dur - secs), "end_s": dur + 1, "png": png, "y": 1250})
         overlay = br.render_html(fill("short_overlay.html", TAG=short.get("tag", ""), LINE1=head[0], LINE2=head[1],
                                       SIZE1=int(hs[0]), SIZE2=int(hs[1]), TOP=int(short.get("headline_top", 150)),
                                       BRAND=brandkit.name()), work / "overlay_v.png", 1080, 1920, transparent=True)

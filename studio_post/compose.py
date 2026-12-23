@@ -154,7 +154,7 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
     ov = _load(layers.overlay_v, True) if layers.overlay_v else None
     # captions: only the ones in this part's time range, loaded while on screen and freed after (memory!)
     t_lo, t_hi = first_out_index / FPS, (first_out_index + len(frames)) / FPS
-    caps = sorted(((c["start_s"], c["end_s"], c["png"]) for c in layers.captions
+    caps = sorted(((c["start_s"], c["end_s"], c["png"], c.get("y")) for c in layers.captions
                    if c["end_s"] > t_lo and c["start_s"] < t_hi), key=lambda c: c[0])
     cap_cache: dict = {}
 
@@ -268,14 +268,14 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
             _blend_rgba(Vf, ov, 0, 0)
         for key in [kk for kk, (ce, _) in cap_cache.items() if ce <= t]:
             del cap_cache[key]
-        for cs, ce, png_path in (caps if do_v else []):
+        for cs, ce, png_path, cy in (caps if do_v else []):
             if cs > t:
                 break
             if t < ce:
                 if png_path not in cap_cache:
                     cap_cache[png_path] = (ce, _load(png_path, True))
                 png = cap_cache[png_path][1]
-                _blend_rgba(Vf, png, 0, 1920 - png.shape[0] - 260)
+                _blend_rgba(Vf, png, 0, 1920 - png.shape[0] - 260 if cy is None else int(cy))
 
         for c in cut_frames:
             if c["start"] <= t < c["end"]:
