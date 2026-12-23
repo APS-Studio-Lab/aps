@@ -145,24 +145,140 @@ def despill(img: np.ndarray) -> np.ndarray:
     return cv2.merge([b, np.minimum(g, np.maximum(r, b)), r])
 
 
+def _axes(f: np.ndarray):
+    p = pts(f)
+    eye_mid, mouth_mid = (p[0] + p[1]) / 2, (p[3] + p[4]) / 2
+    ed = float(np.linalg.norm(p[1] - p[0]))
+    down = mouth_mid - eye_mid
+    dem = float(np.linalg.norm(down)) + 1e-6
+    return eye_mid, mouth_mid, down / dem, dem, ed
+
+
+def _band(shape, origin, down, start, width) -> np.ndarray:
+    """1 above the line `start` along `down` from origin, fading to 0 over `width` px."""
+    h, w = shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    t = (xx - origin[0]) * down[0] + (yy - origin[1]) * down[1]
+    return np.clip(1 - (t - start) / max(width, 1), 0, 1).astype(np.float32)
+
+
+def head_mask_ref(ref: np.ndarray, fr: np.ndarray) -> np.ndarray:
+    """The whole real head and upper neck from the cut-out: its alpha, cut off softly below the chin."""
+    a = ref[:, :, 3].astype(np.float32) / 255 if ref.shape[2] == 4 else np.ones(ref.shape[:2], np.float32)
+    a = np.clip((a - 0.4) / 0.4, 0, 1)   # a firm matte: the cut-out's faint fringe holds dark, unreliable pixels
+    eye_mid, mouth_mid, down, dem, _ = _axes(fr)
+    chin = 0.62 * dem          # chin below the mouth line, in eye-to-mouth distances
+    # the head only: no shoulders or T-shirt edge, even where the cut-out is wider below the ears
+    ell = np.zeros(ref.shape[:2], np.float32)
+    c = eye_mid + down * 0.25 * dem
+    ang = math.degrees(math.atan2(down[1], down[0])) - 90
+    _, _, _, _, ed = _axes(fr)
+    cv2.ellipse(ell, (int(c[0]), int(c[1])), (int(1.25 * ed), int(2.2 * dem)), ang, 0, 360, 1.0, -1)
+    m = a * ell * _band(ref.shape, mouth_mid, down, chin - 0.10 * dem, 0.30 * dem)
+    # below the mouth, keep skin only: never the dark T-shirt collar or a shadowed backdrop beside the jaw
+    L = cv2.cvtColor(ref[:, :, :3], cv2.COLOR_BGR2LAB)[..., 0].astype(np.float32)
+    skin = face_mask(ref.shape, fr) > 0.5
+    lo = 0.5 * float(np.median(L[skin]))
+    dark = np.clip((L - lo) / 15, 0, 1)
+    outside = 1 - np.clip(face_mask(ref.shape, fr) * 2, 0, 1)   # glasses and brows are dark but inside the face
+    keep = 1 - outside * (1 - dark)
+    keep = cv2.GaussianBlur(keep, (0, 0), 0.03 * ed)
+    return m * keep
+
+
+def gen_head_region(shape, fs: np.ndarray) -> np.ndarray:
+    """Where the generated head roughly is (bald head + ears), above its chin: to clear what the real head
+    does not cover."""
+    eye_mid, mouth_mid, down, dem, ed = _axes(fs)
+    up = -down
+    centre = eye_mid + down * 0.10 * dem
+    ang = math.degrees(math.atan2(down[1], down[0])) - 90
+    m = np.zeros(shape[:2], np.uint8)
+    cv2.ellipse(m, (int(centre[0]), int(centre[1])), (int(1.15 * ed), int(1.55 * dem)), ang, 0, 360, 255, -1)
+    m = (m.astype(np.float32) / 255) * _band(shape, mouth_mid, down, -0.2 * dem, 1)
+    return m
+
+
+def colour_to(src: np.ndarray, dst: np.ndarray, m_src: np.ndarray, m_dst: np.ndarray) -> np.ndarray:
+    """Global Lab mean/std transfer, measured on the face skin of each image: the real head takes the
+    scene's white balance and exposure. No pixel of the scene's face is copied."""
+    s = cv2.cvtColor(src, cv2.COLOR_BGR2LAB).astype(np.float32)
+    d = cv2.cvtColor(dst, cv2.COLOR_BGR2LAB).astype(np.float32)
+    ss, dd = m_src > 0.5, m_dst > 0.5
+    out = s.copy()
+    for c in range(3):
+        sm, sd = s[..., c][ss].mean(), s[..., c][ss].std() + 1e-3
+        dm, dv = d[..., c][dd].mean(), d[..., c][dd].std() + 1e-3
+        g = float(np.clip(dv / sd, 0.85, 1.15)) if c == 0 else 1.0
+        out[..., c] = (s[..., c] - sm) * g + dm
+    return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
+def relight(head: np.ndarray, scene: np.ndarray, a: np.ndarray, ed: float) -> np.ndarray:
+    """Swap the studio's broad light (side light, green spill) for the scene's, at a scale of about one eye
+    distance: far larger than any feature, so the face's shape and detail stay the photo's own."""
+    m = (a > 0.6).astype(np.float32)
+    if m.sum() < 100:
+        return head
+    f = 0.25  # work at quarter size: these are very wide blurs
+    small = lambda x: cv2.resize(x, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    H = cv2.cvtColor(head, cv2.COLOR_BGR2LAB).astype(np.float32)
+    S = cv2.cvtColor(scene, cv2.COLOR_BGR2LAB).astype(np.float32)
+    ms = small(m)
+    out = H.copy()
+    for c, sig in ((0, 0.9 * ed), (1, 0.6 * ed), (2, 0.6 * ed)):
+        lo_h = _mblur(small(H[..., c])[..., None].repeat(3, 2), ms, sig * f)[..., 0]
+        lo_s = _mblur(small(S[..., c])[..., None].repeat(3, 2), ms, sig * f)[..., 0]
+        d = cv2.resize(lo_s - lo_h, (head.shape[1], head.shape[0]), interpolation=cv2.INTER_LINEAR)
+        out[..., c] = H[..., c] + d
+    return cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
+def clean_spill(img: np.ndarray, skin: np.ndarray) -> np.ndarray:
+    """Green-screen spill left on skin (greener and yellower patches on the chin, lips and nose) is pulled back
+    to the face's own typical skin tone. Only colour moves; brightness, and so every feature, is untouched.
+    Redder areas (lips, cheeks) are kept as they are."""
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    sel = skin > 0.5
+    med_a, med_b = np.median(lab[..., 1][sel]), np.median(lab[..., 2][sel])
+    w = np.clip((lab[..., 0] - 0.55 * np.median(lab[..., 0][sel])) / 20, 0, 1)   # skin only, not glasses or brows
+    a2 = np.maximum(lab[..., 1], med_a - 1)
+    b2 = np.clip(lab[..., 2], med_b - 4, med_b + 2)
+    lab[..., 1] = lab[..., 1] + (a2 - lab[..., 1]) * w
+    lab[..., 2] = lab[..., 2] + (b2 - lab[..., 2]) * w
+    return cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
 def restore(scene: np.ndarray, fs: np.ndarray, ref: np.ndarray, fr: np.ndarray):
-    """Put the reference face on the scene's head. Returns (image, info)."""
+    """Swap the whole head: the real head and neck from the photo replace the generated head.
+    Only position, scale, rotation and colour balance are adapted; the face is never cut apart."""
     src_p, dst_p = pts(fr).astype(np.float32), pts(fs).astype(np.float32)
     M, _ = cv2.estimateAffinePartial2D(src_p, dst_p, method=cv2.LMEDS)
     moved = cv2.transform(src_p[None], M)[0]
     ed = float(np.linalg.norm(dst_p[1] - dst_p[0]))
     err = float(np.linalg.norm(moved - dst_p, axis=1).mean() / ed)
     h, w = scene.shape[:2]
-    ref_rgb = despill(ref[:, :, :3])
-    warped = cv2.warpAffine(ref_rgb, M, (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
-    mask = face_mask(scene.shape, fs)
-    if ref.shape[2] == 4:  # never take pixels from outside the cut-out
-        a = cv2.warpAffine(ref[:, :, 3], M, (w, h), flags=cv2.INTER_LINEAR).astype(np.float32) / 255
-        mask *= a
-    warped = match_light(warped, scene, mask, ed)
-    m3 = mask[..., None]
-    out = (warped.astype(np.float32) * m3 + scene.astype(np.float32) * (1 - m3)).astype(np.uint8)
-    return out, {"align_err": round(err, 4), "scale": round(float(math.hypot(M[0, 0], M[1, 0])), 3)}
+    real = despill(ref[:, :, :3])
+    face_src = face_mask(ref.shape, fr)
+    real = clean_spill(real, face_src)
+    real = colour_to(real, scene, face_src, face_mask(scene.shape, fs))
+    head = cv2.warpAffine(real, M, (w, h), flags=cv2.INTER_AREA if M[0, 0] ** 2 + M[1, 0] ** 2 < 1 else cv2.INTER_LANCZOS4,
+                          borderMode=cv2.BORDER_REPLICATE)
+    a = cv2.warpAffine(head_mask_ref(ref, fr), M, (w, h), flags=cv2.INTER_LINEAR)
+    k = max(3, int(ed * 0.03)) | 1
+    a = cv2.GaussianBlur(a, (k, k), 0)
+    # clear the parts of the generated head that the real head does not cover (e.g. a wider skull or ears)
+    left = (gen_head_region(scene.shape, fs) > 0.5) & (a < 0.5)
+    left = cv2.dilate(left.astype(np.uint8) * 255, np.ones((k, k), np.uint8))
+    base = scene
+    uncovered = int((left > 0).sum())
+    if uncovered:
+        base = cv2.inpaint(scene, left, max(3, int(ed * 0.08)), cv2.INPAINT_TELEA)
+    head = relight(head, base, a, ed)
+    a3 = a[..., None]
+    out = (head.astype(np.float32) * a3 + base.astype(np.float32) * (1 - a3)).astype(np.uint8)
+    return out, {"align_err": round(err, 4), "scale": round(float(math.hypot(M[0, 0], M[1, 0])), 3),
+                 "cleared_px": uncovered}
 
 
 def load_refs(folder: Path) -> dict[str, dict]:
