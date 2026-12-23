@@ -32,7 +32,8 @@ YUNET = HERE / "face_detection_yunet_2023mar.onnx"
 SAME_PERSON = 0.363
 FINAL_MIN = 0.60
 MAX_ALIGN_ERR = 0.12    # mean landmark residual after alignment, as a share of the eye distance
-MAX_YAW_GAP = 0.18      # head-turn difference (nose offset / eye distance) between scene and reference
+MAX_YAW_GAP = 0.18
+MAX_MOUTH_GAP = 0.12     # mouth width difference in eye distances: the expression must stay the photo one      # head-turn difference (nose offset / eye distance) between scene and reference
 
 
 def _det(size):
@@ -82,6 +83,12 @@ class Identity:
         if self.rec is None or a is None or b is None:
             return None
         return float(self.rec.match(a, b, cv2.FaceRecognizerSF_FR_COSINE))
+
+
+def mouth_width(f: np.ndarray) -> float:
+    """Mouth-corner distance in eye distances: a smile is wider than a surprised 'oh'."""
+    p = pts(f)
+    return float(np.linalg.norm(p[4] - p[3]) / (np.linalg.norm(p[1] - p[0]) + 1e-6))
 
 
 def face_mask(shape, f: np.ndarray) -> np.ndarray:
@@ -208,6 +215,11 @@ def lock(scene_path: Path, refs: dict, ident: Identity, ref_name: str | None = N
     rep.update(ref=name, yaw_gap=round(gap, 3), before=ident.score(ident.feat(scene, fs), r["feat"]))
     if gap > MAX_YAW_GAP:
         rep["error"] = f"head turned differently from {name} (gap {gap:.2f}); regenerate from that photo"
+        return None, rep
+    mgap = abs(mouth_width(fs) - mouth_width(r["face"]))
+    rep["mouth_gap"] = round(mgap, 3)
+    if mgap > MAX_MOUTH_GAP:
+        rep["error"] = f"expression changed from {name} (mouth gap {mgap:.2f}); regenerate keeping the photo's expression"
         return None, rep
     out, info = restore(scene, fs, r["img"], r["face"])
     rep.update(info)
