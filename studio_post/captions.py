@@ -44,7 +44,9 @@ def render_captions(words: list[dict], work: Path) -> list[dict]:
     work.mkdir(parents=True, exist_ok=True)
     entries = []
     with Browser() as br:
-        for pi, ph in enumerate(phrases(words)):
+        phs = phrases(words)
+        for pi, ph in enumerate(phs):
+            nxt = phs[pi + 1][0]["start"] if pi + 1 < len(phs) else None
             for wi, w in enumerate(ph):
                 spans = "".join(
                     f'<span class="w{" on" if j == wi else ""}">{html.escape(x["w"])}</span>' for j, x in enumerate(ph))
@@ -52,5 +54,7 @@ def render_captions(words: list[dict], work: Path) -> list[dict]:
                 br.render_html(fill("caption.html", W=1080, H=260, SIZE=64, MAXW=980, WORDS=spans),
                                png, 1080, 260, transparent=True, workdir=work)
                 end = ph[wi + 1]["start"] if wi + 1 < len(ph) else w["end"] + 0.15
+                if nxt is not None:
+                    end = min(end, nxt)  # never two phrases on screen at once
                 entries.append({"start_s": w["start"], "end_s": end, "png": png})
     return entries
