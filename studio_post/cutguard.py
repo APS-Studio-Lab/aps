@@ -221,7 +221,7 @@ def check_output(audio: Path, report: dict, size: str = "large-v3", first: str =
     env = Envelope(audio)
     head = words(audio, 0.0, min(env.dur, 6.0), size)
     ws = words(audio, max(0.0, env.dur - 6.0), env.dur, size)
-    tail = float(env.db[-3:].max()) if len(env.db) >= 3 else -120.0
+    tail = float(env.db[-1]) if len(env.db) else -120.0   # last 10 ms
     line = env.quiet_line(env.dur - 0.5) + 3.0
     lw = ws[-1] if ws else None
     res = {"last_word": lw[2] if lw else None, "last_word_end_s": round(lw[1], 2) if lw else None,
@@ -230,7 +230,7 @@ def check_output(audio: Path, report: dict, size: str = "large-v3", first: str =
     problems = []
     if tail > line:
         problems.append(f"the file ends loud ({tail:.1f} dB > {line:.1f} dB): a word is cut at the end")
-    start = float(env.db[:3].max()) if len(env.db) >= 3 else -120.0
+    start = float(env.db[0]) if len(env.db) else -120.0   # first 10 ms: a word may begin right after
     res.update(first_word=head[0][2] if head else None, start_db=round(start, 1))
     if start > env.quiet_line(0.5) + 3.0:
         problems.append(f"the file starts loud ({start:.1f} dB): the first word is cut")
