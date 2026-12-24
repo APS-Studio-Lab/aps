@@ -176,7 +176,7 @@ def main(argv=None):
 
                                 HOST_SHADOW=".55" if scheme == "dark" else ".30",
                                 COPY_POS=copy_pos, COPY_ALIGN=lay["align"],
-                                MARK_POS=lay["mark"], MARK_ALIGN=lay["mark_align"], MAXW=maxw,
+                                MARK_POS=d.get("logo_pos", lay["mark"]), MARK_ALIGN=lay["mark_align"], MAXW=maxw,
                                 SIZE=int(d.get("size", 100 if lay["maxw"] < 1000 else 92)),
                                 LINE1=lines[0], LINE2=lines[1], LOGO_H=int(d.get("logo_height", 104)),
                                 MARK_HTML=mark_html)
