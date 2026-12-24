@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Cairo;src:url(${FONTS}/Cairo-Black.ttf)}@font-face{font-family:Tajawal;src:url(${FONTS}/Tajawal-Bold.ttf)}
+*{margin:0;padding:0}html,body{width:1080px;height:1920px;background:transparent;overflow:hidden}
+/* the lesson card that ends a complete-story short: the one idea to keep, and where the full episode is */
+.card{position:absolute;top:${TOP}px;left:70px;right:70px;padding:44px 48px 40px;border-radius:28px;direction:rtl;text-align:center;
+  background:rgba(11,31,23,.94);box-shadow:inset 0 0 0 3px #f5b400,0 24px 60px rgba(0,0,0,.55)}
+.k{font:700 34px/1 Tajawal;color:#f5b400;margin-bottom:22px}
+.t{font:900 78px/1.25 Cairo;color:#fff;-webkit-text-stroke:2px #fff;paint-order:stroke fill}
+.s{font:700 38px/1 Tajawal;color:#f5b400;margin-top:30px}
+</style></head><body><div class="card"><div class="k">${KICKER}</div><div class="t">${TEXT}</div><div class="s">${SUB}</div></div></body></html>

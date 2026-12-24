@@ -339,6 +339,10 @@ def main(argv=None):
         report["edit"] = {"mode": "keep (pre-edited export)", "seconds": round(n_frames / FPS, 1)}
         mode = edit_cfg.get("tighten", "words")
         pv = cfg.get("preview")
+        if pv and pv.get("segments") and cfg.get("cut_guard", {}).get("enabled", True):
+            # never start or end a piece inside a word: snap to word edges in quiet spots, test, fail loudly
+            from . import cutguard
+            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report)
         if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
             pv.setdefault("start_s", min(float(a) for a, _ in pv["segments"]))
             pv.setdefault("end_s", max(float(b) for _, b in pv["segments"]))
@@ -372,6 +376,10 @@ def main(argv=None):
         report.setdefault("edit", {})["preview"] = (" + ".join(f"{float(a):.2f}–{float(b):.2f}" for a, b in pv["segments"]) if pv.get("segments")
                                                     else f"{pv.get('start_s', 0):.1f}–{pv.get('end_s', 60):.1f}") + " s of the source"
     _, master_wav = audio.cut_and_master(program, takes, work, edge_fade=0.06 if pv else 0.0)
+    if pv and pv.get("segments") and cfg.get("cut_guard", {}).get("enabled", True):
+        from . import cutguard
+        cutguard.check_takes(program, takes, report)
+        cutguard.check_output(work / "voice_cut.wav", report, cfg.get("cut_guard", {}).get("model", "medium"))
 
     cap_cfg = cfg.get("captions", {"enabled": False})
     tr_cfg = cfg.get("transcript", {})
@@ -481,6 +489,34 @@ def main(argv=None):
             png = br.render_html(fill("end_line.html", TEXT=txt), work / "end_line.png", 1080, 140, transparent=True)
             dur = len(frames) / FPS
             cap_entries.append({"start_s": max(0.0, dur - secs), "end_s": dur + 1, "png": png, "y": 1250})
+        dur = len(frames) / FPS
+        lesson = short.get("lesson")  # {text, sub, seconds}: the closing lesson card over the last seconds
+        l_start = max(0.0, dur - float(lesson.get("seconds", 3))) if lesson else dur
+        if lesson:
+            png = br.render_html(fill("lesson_card.html", KICKER=lesson.get("kicker", "الدرس"), TEXT=lesson["text"],
+                                      SUB=lesson.get("sub", ""), TOP=int(lesson.get("top", 300))),
+                                 work / "lesson.png", 1080, 1920, transparent=True)
+            cap_entries.append({"start_s": l_start, "end_s": dur + 1, "png": png, "y": 0})
+        titles = short.get("titles") or []  # titles that move with the story: [{at_s: source s, lines: [..]}]
+        if titles:
+            def _prog(src):  # a source time on the short's own timeline (through the takes)
+                t = 0.0
+                for ta, tb in takes:
+                    s0, s1 = ta / FPS, (tb + 1) / FPS
+                    if src < s1:
+                        return t + max(0.0, src - s0)
+                    t += s1 - s0
+                return t
+            starts = [0.0 if k == 0 else _prog(float(ti["at_s"])) for k, ti in enumerate(titles)]
+            for k, ti in enumerate(titles):
+                end = starts[k + 1] if k + 1 < len(titles) else l_start
+                lines = "".join(f'<div class="l">{x}</div>' for x in ti["lines"] if x)
+                png = br.render_html(fill("title_v.html", LINES=lines, SIZE=int(ti.get("size", 100)),
+                                          TOP=int(ti.get("top", short.get("headline_top", 150)))),
+                                     work / f"title_{k}.png", 1080, 1920, transparent=True)
+                cap_entries.append({"start_s": starts[k], "end_s": end, "png": png, "y": 0})
+            report.setdefault("short", {})["titles"] = [f"{starts[k]:.1f}s {' / '.join(t['lines'])}" for k, t in enumerate(titles)]
+            head = ["", ""]
         overlay = br.render_html(fill("short_overlay.html", TAG=short.get("tag", ""), LINE1=head[0], LINE2=head[1],
                                       SIZE1=int(hs[0]), SIZE2=int(hs[1]), TOP=int(short.get("headline_top", 150)),
                                       BRAND=brandkit.name()), work / "overlay_v.png", 1080, 1920, transparent=True)
