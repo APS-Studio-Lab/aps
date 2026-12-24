@@ -342,7 +342,13 @@ def main(argv=None):
         if pv and pv.get("segments") and cfg.get("cut_guard", {}).get("enabled", True):
             # never start or end a piece inside a word: snap to word edges in quiet spots, test, fail loudly
             from . import cutguard
-            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report)
+            cw = (cfg.get("captions") or {}).get("words") or []
+            expect = []
+            for a_, b_ in pv["segments"]:  # each piece's first and last caption word (timed on the source)
+                inside = [w for w in cw if float(a_) - 0.6 <= float(w["start"]) < float(b_) + 0.3]
+                expect.append((inside[0]["w"], inside[-1]["w"]) if inside else ("", ""))
+            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect)
+            report["cut_guard"]["expect"] = expect
         if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
             pv.setdefault("start_s", min(float(a) for a, _ in pv["segments"]))
             pv.setdefault("end_s", max(float(b) for _, b in pv["segments"]))
@@ -379,7 +385,9 @@ def main(argv=None):
     if pv and pv.get("segments") and cfg.get("cut_guard", {}).get("enabled", True):
         from . import cutguard
         cutguard.check_takes(program, takes, report)
-        cutguard.check_output(work / "voice_cut.wav", report, cfg.get("cut_guard", {}).get("model", "medium"))
+        ex = report.get("cut_guard", {}).get("expect") or [("", "")]
+        cutguard.check_output(work / "voice_cut.wav", report, cfg.get("cut_guard", {}).get("model", "large-v3"),
+                              first=ex[0][0], last=ex[-1][1])
 
     cap_cfg = cfg.get("captions", {"enabled": False})
     tr_cfg = cfg.get("transcript", {})

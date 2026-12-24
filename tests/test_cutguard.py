@@ -9,7 +9,7 @@ from studio_post import cutguard  # noqa: E402
 from studio_post.util import StageError  # noqa: E402
 
 SR = 48000
-WORDS = [(1.00, 1.60, "a"), (1.62, 2.30, "b"), (2.90, 3.50, "c")]  # b and c: a real pause between them
+WORDS = [(1.00, 1.59, "a"), (1.64, 2.30, "b"), (2.90, 3.50, "c")]  # a and b nearly touch (50 ms)
 
 
 def _wav(tmp: Path) -> Path:
@@ -28,13 +28,21 @@ def _wav(tmp: Path) -> Path:
 def test_snaps_out_of_a_word(tmp_path, monkeypatch):
     monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
     p, rep = _wav(tmp_path), {}
-    segs = cutguard.guard_segments(p, [(1.30, 2.20)], {}, rep)  # starts inside "a", ends inside "b"
+    segs = cutguard.guard_segments(p, [(1.30, 2.20)], {}, rep, [("a", "b")])  # starts inside "a", ends inside "b"
     a, b = segs[0]
     assert a <= 1.01 and b >= 2.29 and b <= 2.45
 
 
-def test_refuses_when_no_quiet_edge(tmp_path, monkeypatch):
+def test_refuses_when_the_word_is_not_heard(tmp_path, monkeypatch):
     monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
     p = _wav(tmp_path)
     with pytest.raises(StageError):
-        cutguard.guard_segments(p, [(1.0, 2.0)], {"max_move_s": 0.1}, {})
+        cutguard.guard_segments(p, [(1.0, 2.0)], {}, {}, [("a", "zzz")])  # last word not heard there
+
+
+def test_out_point_between_touching_words(tmp_path, monkeypatch):
+    """a and b nearly touch (50 ms): the out-point after a must land in that gap, not inside b."""
+    monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
+    p = _wav(tmp_path)
+    a, b = cutguard.guard_segments(p, [(0.9, 1.55)], {}, {}, [("a", "a")])[0]
+    assert 1.59 <= b <= 1.645
