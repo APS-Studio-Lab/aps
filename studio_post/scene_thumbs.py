@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 import yaml
 
-from . import brandkit, facelock
+from . import blackkey, brandkit, facelock
 from .util import Browser, fill
 
 
@@ -34,6 +34,31 @@ def _crop_face(img, f, size=360):
     x1, y1 = int(min(img.shape[1], c[0] + r)), int(min(img.shape[0], c[1] + r))
     crop = img[y0:y1, x0:x1, :3]
     return cv2.resize(crop, (size, size), interpolation=cv2.INTER_AREA)
+
+
+LAYOUTS = {
+    # presenter position -> where the title and the wordmark go
+    "left":   dict(host="left:-10px", copy="right:52px;top:{top}px;width:660px", align="right",
+                   mark="right:56px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 640, 1240, 700)),
+    "right":  dict(host="right:-10px", copy="left:52px;top:{top}px;width:660px", align="right",
+                   mark="left:56px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 640, 240, 700)),
+    "center": dict(host="left:50%;transform:translateX(-50%)", copy="left:60px;right:60px;bottom:96px",
+                   align="center", mark="right:56px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1040, 640, 1240, 700)),
+}
+
+
+def _cover(img, w=1280, h=720):
+    s = max(w / img.shape[1], h / img.shape[0])
+    r = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    y0, x0 = (r.shape[0] - h) // 2, (r.shape[1] - w) // 2
+    return r[y0:y0 + h, x0:x0 + w]
+
+
+def pick_scheme(scene_img, box) -> str:  # noqa: D401
+    """Light scenes get dark text; dark and mid scenes get white + gold. Measured where the title will sit."""
+    x0, y0, x1, y1 = box
+    L = cv2.cvtColor(_cover(scene_img)[y0:y1, x0:x1], cv2.COLOR_BGR2LAB)[..., 0]
+    return "light" if float(np.median(L)) > 165 else "dark"
 
 
 def _find(folder: Path, stem: str) -> Path | None:
@@ -71,28 +96,71 @@ def main(argv=None):
     with Browser() as br:
         for i, d in enumerate(spec.get("designs") or [], 1):
             key = str(d.get("key") or i)
-            src = _find(gen, str(d["image"]))
-            if src is None:
+            lines = list(d.get("lines") or ["", ""]) + [""]
+            scene_src = _find(gen, str(d.get("scene") or d.get("image")))
+            host_src = _find(gen, str(d["host"])) if d.get("host") else None
+            face_src = host_src or scene_src
+            if scene_src is None or (d.get("host") and host_src is None):
                 rep = {"key": key, "error": "generated image not found"}
             else:
-                img, rep = facelock.lock(src, refs, ident, d.get("ref"), swap=spec.get("mode") == "swap")
+                img, rep = facelock.lock(face_src, refs, ident, d.get("ref"), swap=spec.get("mode") == "swap")
                 rep["key"] = key
                 if img is not None:
-                    clean = a.out / f"{key}_clean.png"
-                    cv2.imwrite(str(clean), img)
-                    lines = list(d.get("lines") or ["", ""]) + [""]
-                    html = fill("thumb_scene.html", SCENE=clean.as_uri(), FOCUS=d.get("focus", "center"),
-                                TOP=int(d.get("top", 130)),
+                    lay = LAYOUTS[d.get("layout", "left")]
+                    scene_img = cv2.imread(str(scene_src))
+                    scheme = d.get("scheme", "auto")
+                    if scheme == "auto":
+                        scheme = pick_scheme(scene_img, lay["box"])
+                    rep.update(layout=d.get("layout", "left"), scheme=scheme)
+                    host_html, host_h, host_x = "", int(720 * float(d.get("host_height", 1.0))), 0
+                    maxw, copy_pos = lay["maxw"], lay["copy"].format(top=int(d.get("top", 130)))
+                    if host_src is not None:
+                        cut = blackkey.cutout(img)
+                        ys, xs = np.nonzero(cut[..., 3] > 10)
+                        cut = cut[ys.min():ys.max() + 1, max(0, xs.min() - 4):xs.max() + 5]
+                        hp = a.out / f"{key}_host.png"
+                        cv2.imwrite(str(hp), cut)
+                        sc = host_h / cut.shape[0]
+                        f = facelock.detect(cut[..., :3])
+                        fcx = (f[0] + f[2] / 2) * sc if f is not None else cut.shape[1] * sc / 2
+                        fw = (f[2] if f is not None else cut.shape[1] * 0.25) * sc
+                        target = {"left": 330, "right": 950, "center": 640}[d.get("layout", "left")]
+                        host_x = int(target - fcx)
+                        # the title takes the side away from the face; it may run over an arm, never the face
+                        if d.get("layout", "left") == "left":
+                            edge = target + 0.95 * fw
+                            maxw = int(min(660, 1280 - 52 - edge))
+                            copy_pos = f"right:52px;top:{int(d.get('top', 130))}px;width:{maxw + 20}px"
+                        elif d.get("layout") == "right":
+                            edge = target - 0.95 * fw
+                            maxw = int(min(660, edge - 52))
+                            copy_pos = f"left:52px;top:{int(d.get('top', 130))}px;width:{maxw + 20}px"
+                        host_html = f'<img class="host" src="{hp.as_uri()}">'
+                        scene_uri = scene_src.resolve().as_uri()
+                    else:
+                        clean = a.out / f"{key}_clean.png"
+                        cv2.imwrite(str(clean), img)
+                        scene_uri = clean.as_uri()
+                    html = fill("thumb_scene.html", SCENE=scene_uri, FOCUS=d.get("focus", "center"),
+                                SCHEME=scheme, EDGE=".80" if scheme == "dark" else ".35", WASH="none",
+                                HOST_HTML=host_html, HOST_H=host_h, HOST_X=host_x,
+                                PLATED="plated" if d.get("layout") == "center" else "",
+                                MARK_SCHEME=pick_scheme(scene_img, lay["mark_box"]),
+                                HOST_SHADOW=".55" if scheme == "dark" else ".30",
+                                COPY_POS=copy_pos, COPY_ALIGN=lay["align"],
+                                MARK_POS=lay["mark"], MARK_ALIGN=lay["mark_align"], MAXW=maxw,
+                                SIZE=int(d.get("size", 100 if lay["maxw"] < 1000 else 92)),
                                 LINE1=lines[0], LINE2=lines[1], BRAND=brand)
                     png = br.render_html(html, a.out / f"{key}.png", 1280, 720, workdir=a.out)
                     jpg = a.out / f"{key}.jpg"
                     cv2.imwrite(str(jpg), cv2.imread(str(png)), [cv2.IMWRITE_JPEG_QUALITY, 95])
                     png.unlink()
                     (a.out / f"{key}.html").unlink(missing_ok=True)
-                    scene = cv2.imread(str(src))
-                    fs = facelock.detect(scene)
+                    fs = facelock.detect(img)
                     r = refs[rep["ref"]]
-                    rows.append(np.hstack([_crop_face(scene, fs), _crop_face(img, fs), _crop_face(r["img"], r["face"])]))
+                    if r.get("face") is None:
+                        r["face"] = facelock.detect(r["img"])
+                    rows.append(np.hstack([_crop_face(img, fs), _crop_face(r["img"], r["face"])]))
                     done += 1
             report.append(rep)
             status = "ok" if rep.get("ok") else "REFUSED"

@@ -1,14 +1,16 @@
 # thumbs.yaml for the scene-thumbnail workflow (scene_thumbs.yml).
-# Put it in 01_Inbox/<folder>/ with the generated images in 01_Inbox/<folder>/gemini/.
-# Each design: the generated image (file name without extension), the real photo it was generated from
-# (its face is the one put back; leave ref out to pick the photo with the closest head pose),
-# and two lines of words: the first white, the second gold. The brand system is fixed: presenter on the left,
-# title on the right, gold wordmark bottom-right, emerald edge.
+# Put it in 01_Inbox/<folder>/ with the presenter's Gemini images in 01_Inbox/<folder>/gemini/.
+# The brand system stays fixed (Cairo Black title, one plain line and one gold-accent line, wordmark with
+# its bar, emerald edge); each design chooses where the presenter stands and how the colours read.
 brand: true
+mode: check            # check: the face must score as the real photo; the image itself is untouched
 designs:
   - key: A
-    image: scene_a
-    ref: IMG_0001
+    scene: scene_a     # the scene: either Gemini's combined image (presenter in it) or an empty plate
+    host: host_a       # optional: the presenter on pure black, laid full height in front of the scene
+    ref: IMG_0001      # the real photo the face is checked against (leave out to pick by head pose)
+    layout: left       # left | right | center: where the presenter stands; the title takes the other side
+    scheme: auto       # auto | dark (white + gold) | light (emerald + gold plate), measured under the title
     lines: ["first line", "second line"]
-    top: 130           # px from the top of a 1280x720 frame
-    focus: center      # CSS background-position, if the scene must be shifted
+    host_height: 1.0   # presenter layer height as a share of the frame
+    top: 130           # title distance from the top, px of a 1280x720 frame
