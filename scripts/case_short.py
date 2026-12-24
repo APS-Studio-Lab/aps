@@ -314,6 +314,8 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
             die(f"could not capture the evidence page: {e}")
         finally:
             page.close()
+    if not str(img).startswith(("/", "file:", "http")) and (JOB_DIR / img).exists():
+        img = str(JOB_DIR / img)
     im = cv2.imread(img)
     if im is None:
         die(f"evidence image not readable: {img}")
