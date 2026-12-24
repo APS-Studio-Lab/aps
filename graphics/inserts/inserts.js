@@ -214,6 +214,10 @@ function setWords(e, t, t0, perWord = .09) {
   e._words.forEach((w, i) => { w.style.opacity = clamp((t - t0 - i * perWord) / .12); });
 }
 
-function bindRender(fn) {
-  window.render = (t) => { Scene.frame(t); fn(t); };
+function bindRender(fn, extra) {
+  // extra: true adds fn alongside the page's own render instead of replacing it
+  if (extra) { const prev = window.render; window.render = (t) => { if (prev) prev(t); fn(t); }; return; }
+  const more = window._renderExtras || [];
+  window.render = (t) => { Scene.frame(t); fn(t); more.forEach((f) => f(t)); };
 }
+function addRender(fn) { (window._renderExtras = window._renderExtras || []).push(fn); }

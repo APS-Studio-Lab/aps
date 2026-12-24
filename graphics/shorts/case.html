@@ -69,7 +69,7 @@ if (BACK) {
   // the scene's own dust, grain and vignette go over the presenter, so they live in the front pass / the finish
   document.querySelectorAll(".dust,.vignette,canvas.grain").forEach((e) => (e.style.display = "none"));
   Scene.dust = []; Scene.grain = el("canvas", "", null); Scene.grain.width = Scene.grain.height = 1;
-  const BIGS = D.bigs || (D.big ? [D.big] : []);
+  const BIGS = (D.bigs || (D.big ? [D.big] : [])).filter((g) => !g.front);
   const bigEls = BIGS.map((g, i) => {
     const b = el("div", "", Scene.cam, g.text); if (i === 0) b.id = "big"; else b.className = "big2";
     b.style.top = Ux(g.top ?? 430) + "px";
@@ -88,6 +88,19 @@ if (BACK) {
   const stage = el("div", "", document.body); stage.style.cssText = "position:absolute;inset:0";
   // case file line and the hanging tag
   const file = el("div", "", stage, `CASE FILE <span>${D.file || ""}</span>`); file.id = "file";
+  // a title over the head, sharp and solid (bigs with front: true): not printed into the blurred set
+  const FRONT = (D.bigs || []).filter((g) => g.front);
+  const frontEls = FRONT.map((g) => {
+    const b = el("div", "ftitle", stage, g.text);
+    b.style.cssText = `position:absolute;left:0;right:0;top:${Ux(g.top ?? 430)}px;text-align:center;direction:rtl;white-space:nowrap;` +
+      `font:900 ${Ux(g.size || 96)}px/1.2 Cairo;color:#fff;-webkit-text-stroke:${Ux(2)}px currentColor;paint-order:stroke fill;` +
+      `filter:drop-shadow(0 ${Ux(5)}px 0 rgba(0,0,0,.35)) drop-shadow(0 ${Ux(12)}px ${Ux(30)}px rgba(0,0,0,.85));opacity:0`;
+    return b;
+  });
+  addRender((t) => FRONT.forEach((g, i) => {
+    const p = g.at <= 0.01 ? 1 : seg(t, g.at, g.at + .3), q = 1 - seg(t, g.until - .3, g.until);
+    frontEls[i].style.opacity = (t >= g.at && t < g.until) ? Math.min(p, q) : 0;
+  }));
 const O = D.objects || {};
   const photo = (sh, o) => { sh.style.background = `url(${o.src}) center/100% 100% no-repeat`; sh.style.clipPath = "none"; sh.style.filter = "none"; };
   const tag = el("div", "", stage, O.tag
