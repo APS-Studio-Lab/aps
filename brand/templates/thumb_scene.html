@@ -11,7 +11,7 @@ body{width:1280px;height:720px;overflow:hidden;position:relative;background:#050
 .scene{position:absolute;inset:0;background:url('${SCENE}') ${FOCUS}/cover}
 /* the brand frame: an emerald-night edge on every side, the same on every thumbnail */
 .frame{position:absolute;inset:0;pointer-events:none;
-  box-shadow:inset 0 0 0 6px rgba(5,11,8,.92), inset 0 0 70px 26px rgba(5,11,8,${EDGE});}
+  box-shadow:inset 0 0 0 12px #0b1f17, inset 0 0 0 15px #f5b400, inset 0 0 60px 26px rgba(5,11,8,${EDGE});}
 /* a soft emerald-night shade only behind the words, so white and gold read on any scene */
 .scrim{position:absolute;pointer-events:none;${SCRIM_POS};
   background:radial-gradient(ellipse 60% 60% at 50% 50%, rgba(5,11,8,${SCRIM}) 0%, rgba(5,11,8,${SCRIM}) 35%, rgba(5,11,8,0) 100%);
@@ -39,6 +39,10 @@ body{width:1280px;height:720px;overflow:hidden;position:relative;background:#050
   text-shadow:none;box-shadow:0 10px 26px rgba(5,11,8,.35)}
 .plated .a{color:#fff;-webkit-text-stroke:2px #fff}.plated .b{color:#f5b400;-webkit-text-stroke:2px #f5b400}
 .m span:empty{display:none}
+/* the channel logo on its badge: the recurring mark viewers learn to spot */
+.logo{position:absolute;${MARK_POS};top:30px;padding:10px 16px;border-radius:14px;background:rgba(255,250,238,.94);
+  border:3px solid #f5b400;box-shadow:0 8px 22px rgba(0,0,0,.35)}
+.logo img{display:block;height:${LOGO_H}px}
 .mark{position:absolute;${MARK_POS};top:26px;direction:rtl;text-align:${MARK_ALIGN};display:flex;align-items:center;gap:10px;flex-direction:row}
 .bar{height:3px;width:34px;border-radius:2px;display:inline-block}
 .brand{font:700 20px/1 Tajawal}
@@ -47,7 +51,7 @@ body{width:1280px;height:720px;overflow:hidden;position:relative;background:#050
 </style></head><body class="${SCHEME}"><div class="scene"></div><div class="frame"></div><div class="wash"></div><div class="scrim"></div>
 ${HOST_HTML}<div class="grain"></div>
 <div class="copy ${PLATED}"><div class="m"><span class="a">${LINE1}</span></div><div class="m"><span class="b">${LINE2}</span></div></div>
-<div class="mark ${MARK_SCHEME}"><div class="brand">${BRAND}</div><span class="bar"></span></div>
+${MARK_HTML}
 <script>
 // keep the words clear of the presenter: shrink any line wider than its side of the frame
 const MAXW = ${MAXW};

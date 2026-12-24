@@ -39,9 +39,9 @@ def _crop_face(img, f, size=360):
 LAYOUTS = {
     # presenter position -> where the title and the wordmark go
     "left":   dict(host="left:-10px", copy="right:52px;top:{top}px;width:660px", align="right",
-                   mark="right:40px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 16, 1240, 60)),
+                   mark="right:44px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 16, 1240, 60)),
     "right":  dict(host="right:-10px", copy="left:52px;top:{top}px;width:660px", align="right",
-                   mark="left:40px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 16, 240, 60)),
+                   mark="left:44px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 16, 240, 60)),
     "center": dict(host="left:50%;transform:translateX(-50%)", copy="left:60px;right:60px;bottom:96px",
                    align="center", mark="right:40px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1040, 16, 1240, 60)),
 }
@@ -148,6 +148,18 @@ def main(argv=None):
                         clean = a.out / f"{key}_clean.png"
                         cv2.imwrite(str(clean), img)
                         scene_uri = clean.as_uri()
+                    logo = None
+                    try:
+                        logo = brandkit.logo(on_dark=False) if spec.get("brand", True) else None
+                    except Exception:
+                        logo = None
+                    if logo is not None:
+                        mark_html = f'<div class="logo"><img src="{Path(logo).resolve().as_uri()}"></div>'
+                    elif brand:
+                        mark_html = (f'<div class="mark {{ms}}"><div class="brand">{brand}</div>'
+                                     '<span class="bar"></span></div>')
+                    else:
+                        mark_html = ""
                     lay_name = d.get("layout", "left")
                     top = int(d.get("top", 130))
                     if lay_name == "center":
@@ -156,16 +168,18 @@ def main(argv=None):
                         scrim_pos = f"left:-60px;top:{top - 90}px;width:{maxw + 240}px;height:440px"
                     else:
                         scrim_pos = f"right:-60px;top:{top - 90}px;width:{maxw + 240}px;height:440px"
+                    mark_html = mark_html.replace("{ms}", pick_scheme(scene_img, lay["mark_box"]))
                     html = fill("thumb_scene.html", SCRIM_POS=scrim_pos, SCRIM=str(d.get("scrim", ".62" if scheme == "dark" else "0")), SCENE=scene_uri, FOCUS=d.get("focus", "center"),
                                 SCHEME=scheme, EDGE=".70", WASH="none",
                                 HOST_HTML=host_html, HOST_H=host_h, HOST_X=host_x,
                                 PLATED="plated" if d.get("layout") == "center" else "",
-                                MARK_SCHEME=pick_scheme(scene_img, lay["mark_box"]),
+
                                 HOST_SHADOW=".55" if scheme == "dark" else ".30",
                                 COPY_POS=copy_pos, COPY_ALIGN=lay["align"],
                                 MARK_POS=lay["mark"], MARK_ALIGN=lay["mark_align"], MAXW=maxw,
                                 SIZE=int(d.get("size", 100 if lay["maxw"] < 1000 else 92)),
-                                LINE1=lines[0], LINE2=lines[1], BRAND=brand)
+                                LINE1=lines[0], LINE2=lines[1], LOGO_H=int(d.get("logo_height", 104)),
+                                MARK_HTML=mark_html)
                     png = br.render_html(html, a.out / f"{key}.png", 1280, 720, workdir=a.out)
                     jpg = a.out / f"{key}.jpg"
                     cv2.imwrite(str(jpg), cv2.imread(str(png)), [cv2.IMWRITE_JPEG_QUALITY, 95])
