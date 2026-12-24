@@ -10,7 +10,9 @@ def cut_and_master(program: Path, takes: list[tuple[int, int]], work: Path, lufs
                    edge_fade: float = 0.0) -> tuple[Path, Path]:
     parts = "+".join(f"between(t,{f0 / FPS:.5f},{(f1 + 1) / FPS - 1e-5:.5f})" for f0, f1 in takes)
     script = work / "aselect.txt"
-    script.write_text(f"aselect='{parts}',asetpts=N/SR/TB")
+    # aselect keeps or drops whole audio frames (about 1024 samples, ~21 ms): a cut could carry the first sound of
+    # the next word. Split into 96-sample frames first (2 ms at 48 kHz), so the sound is cut where the picture is.
+    script.write_text(f"asetnsamples=n=96:p=0,aselect='{parts}',asetpts=N/SR/TB")
     cut = work / "voice_cut.wav"
     run(["ffmpeg", "-v", "error", "-y", "-i", str(program), "-/filter:a", str(script), str(cut)])
     master = work / "voice_master.wav"
