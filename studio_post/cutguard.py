@@ -159,16 +159,12 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
         for t, out, word in ((float(a), False, first), (float(b), True, last)):
             ws = words(program_wav, t - 3.0, t + 3.0, size)
             hit = _find(ws, word, t, start=not out) if word else None
-            if word and not hit:  # Whisper heard it as another short word: take the word whose edge sits at t
-                # never drop the word: an out-point takes a word that ends at or after t, an in-point one that
-                # starts at or before t
-                near = [w for w in ws if abs((w[1] if out else w[0]) - t) <= 0.3 and
-                        ((w[1] >= t - 0.08) if out else (w[0] <= t + 0.08))]
-                if near:
-                    w = min(near, key=lambda w: abs((w[1] if out else w[0]) - t))
-                    hit = (w[0], w[1], w[2], 0.0)
+            if word and not hit:  # Whisper missed or misheard the word: trust the sound, a deep pause right at t
+                v0 = _valley(env, t, t - 0.15, t + 0.15)
+                if env.at(v0) <= env.quiet_line(v0) - 6:
+                    hit = (v0, v0, f"(pause at {v0:.2f})", 0.0)
                     report.setdefault("warnings", []).append(
-                        f"cut guard: «{word}» was heard as «{w[2]}» at {w[0]:.2f}-{w[1]:.2f} s; its edge was used")
+                        f"cut guard: «{word}» not heard near {t:.2f} s; cut in the pause at {v0:.2f} s")
             if word and not hit:
                 bad.append(f"piece {i + 1}: the {'last' if out else 'first'} word «{word}» is not heard near {t:.2f} s "
                            f"(heard: {' '.join(w[2] for w in ws if abs((w[1] if out else w[0]) - t) < 1.2)})")
@@ -186,7 +182,8 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                      "kept_side_db": round(kept, 1), "quiet_db": round(line, 1)}
             log.append(entry)
             cut_word = _straddle(ws, f, 0.06)
-            if cut_word and not (hit and cut_word[0] == hit[0]):
+            from_pause = bool(hit) and str(hit[2]).startswith("(pause")
+            if cut_word and not from_pause and not (hit and cut_word[0] == hit[0]):
                 bad.append(f"piece {i + 1} {entry['point']}-point at {f:.2f} s would cut the word «{cut_word[2]}» "
                            f"({cut_word[0]:.2f}-{cut_word[1]:.2f} s)")
             if kept > line and kept > speech - 12:
@@ -226,8 +223,8 @@ def check_output(audio: Path, report: dict, size: str = "large-v3", first: str =
     ws = words(audio, max(0.0, env.dur - 6.0), env.dur, size)
     tail = float(env.db[-3:].max()) if len(env.db) >= 3 else -120.0
     line = env.quiet_line(env.dur - 0.5) + 3.0
-    last = ws[-1] if ws else None
-    res = {"last_word": last[2] if last else None, "last_word_end_s": round(last[1], 2) if last else None,
+    lw = ws[-1] if ws else None
+    res = {"last_word": lw[2] if lw else None, "last_word_end_s": round(lw[1], 2) if lw else None,
            "duration_s": round(env.dur, 2), "end_db": round(tail, 1), "quiet_db": round(line, 1)}
     report.setdefault("cut_guard", {})["output"] = res
     problems = []

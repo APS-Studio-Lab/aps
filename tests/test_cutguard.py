@@ -37,7 +37,7 @@ def test_refuses_when_the_word_is_not_heard(tmp_path, monkeypatch):
     monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
     p = _wav(tmp_path)
     with pytest.raises(StageError):
-        cutguard.guard_segments(p, [(1.0, 2.65)], {}, {}, [("a", "zzz")])  # last word not heard there
+        cutguard.guard_segments(p, [(1.0, 3.2)], {}, {}, [("a", "zzz")])  # not heard, and t is inside a word
 
 
 def test_out_point_between_touching_words(tmp_path, monkeypatch):
@@ -50,7 +50,7 @@ def test_out_point_between_touching_words(tmp_path, monkeypatch):
 
 def test_misheard_last_word_is_kept(tmp_path, monkeypatch):
     """The caption says the piece ends on «b», Whisper heard it as «x»: the cut goes after it, never before it."""
-    ws = [(1.00, 1.59, "a"), (1.64, 2.30, "x"), (2.90, 3.50, "c")]
+    ws = [(1.00, 1.59, "a"), (1.64, 2.95, "x"), (2.95, 3.50, "c")]  # "b" missed, merged into the next word
     monkeypatch.setattr(cutguard, "words", lambda *a, **k: ws)
     p = _wav(tmp_path)
     a, b = cutguard.guard_segments(p, [(0.9, 2.2)], {}, {}, [("a", "b")])[0]
