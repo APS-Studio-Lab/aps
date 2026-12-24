@@ -39,11 +39,11 @@ def _crop_face(img, f, size=360):
 LAYOUTS = {
     # presenter position -> where the title and the wordmark go
     "left":   dict(host="left:-10px", copy="right:52px;top:{top}px;width:660px", align="right",
-                   mark="right:44px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 16, 1240, 60)),
+                   mark="right:44px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1000, 600, 1240, 660)),
     "right":  dict(host="right:-10px", copy="left:52px;top:{top}px;width:660px", align="right",
-                   mark="left:44px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 16, 240, 60)),
+                   mark="left:44px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(1000, 600, 1240, 660)),
     "center": dict(host="left:50%;transform:translateX(-50%)", copy="left:60px;right:60px;bottom:96px",
-                   align="center", mark="right:40px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1040, 16, 1240, 60)),
+                   align="center", mark="right:40px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1000, 600, 1240, 660)),
 }
 
 
@@ -150,14 +150,13 @@ def main(argv=None):
                         scene_uri = clean.as_uri()
                     logo = None
                     try:
-                        logo = brandkit.logo(on_dark=False) if spec.get("brand", True) else None
+                        logo = brandkit.logo(on_dark=False) if spec.get("brand", True) and spec.get("logo", False) else None
                     except Exception:
                         logo = None
                     if logo is not None:
                         mark_html = f'<div class="logo"><img src="{Path(logo).resolve().as_uri()}"></div>'
                     elif brand:
-                        mark_html = (f'<div class="mark {{ms}}"><div class="brand">{brand}</div>'
-                                     '<span class="bar"></span></div>')
+                        mark_html = (f'<div class="mark {{ms}}"><span class="bar"></span><div class="brand">{brand}</div></div>')
                     else:
                         mark_html = ""
                     lay_name = d.get("layout", "left")

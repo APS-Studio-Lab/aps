@@ -43,11 +43,12 @@ body{width:1280px;height:720px;overflow:hidden;position:relative;background:#050
 .logo{position:absolute;${MARK_POS};top:30px;padding:10px 16px;border-radius:14px;background:rgba(255,250,238,.94);
   border:3px solid #f5b400;box-shadow:0 8px 22px rgba(0,0,0,.35)}
 .logo img{display:block;height:${LOGO_H}px}
-.mark{position:absolute;${MARK_POS};top:26px;direction:rtl;text-align:${MARK_ALIGN};display:flex;align-items:center;gap:10px;flex-direction:row}
-.bar{height:3px;width:34px;border-radius:2px;display:inline-block}
-.brand{font:700 20px/1 Tajawal}
-.mark.dark .bar,.dark .mark .bar{background:#f5b400}.mark.dark .brand{color:#f5b400;text-shadow:0 2px 8px rgba(0,0,0,.9)}
-.mark.light .bar{background:#0b1f17}.mark.light .brand{color:#0b1f17;text-shadow:0 1px 6px rgba(255,255,255,.6)}
+/* wordmark bottom-right, raised above the strip YouTube covers with the video length */
+.mark{position:absolute;right:46px;bottom:62px;direction:rtl;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.bar{height:5px;width:70px;border-radius:3px;display:block}
+.brand{font:900 38px/1 Cairo;-webkit-text-stroke:1px currentColor}
+.mark.dark .bar,.dark .mark .bar{background:#f5b400}.mark.dark .brand{color:#f5b400;filter:drop-shadow(0 3px 8px rgba(0,0,0,.9))}
+.mark.light .bar{background:#0b1f17}.mark.light .brand{color:#0b1f17;filter:drop-shadow(0 2px 6px rgba(255,255,255,.7))}
 </style></head><body class="${SCHEME}"><div class="scene"></div><div class="frame"></div><div class="wash"></div><div class="scrim"></div>
 ${HOST_HTML}<div class="grain"></div>
 <div class="copy ${PLATED}"><div class="m"><span class="a">${LINE1}</span></div><div class="m"><span class="b">${LINE2}</span></div></div>
