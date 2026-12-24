@@ -75,4 +75,11 @@ joins:
 #   sentence_break_s: 0.6 # an original pause this long counts as a sentence break
 # preview: {start_s: 0, end_s: 60}   # render only this window of the source, for a quick look
 # short: {end_line: {text: "الحكاية كاملة في الحلقة", seconds: 3}}   # vertical: a pill above the captions over the last seconds, pointing to the full episode (keeps the loop)
-# preview: {segments: [[17.35, 25.33], [38.83, 45.48]]}   # several hand-measured pieces of the source, joined in order (no snapping)
+# preview: {segments: [[17.35, 25.33], [38.83, 45.48]]}   # several pieces of the source, joined in order
+# cut_guard: {enabled: true, max_move_s: 0.45, tolerance_s: 0.10, model: medium}
+#   on by default for preview.segments: every in/out point is moved to the nearest quiet word edge (Whisper word
+#   times + loudness), every cut and the finished audio are tested, and the job stops if a word would be cut.
+# short:
+#   titles: [{at_s: 152.9, lines: ["white line", "gold last line"], size: 104}, ...]   # titles that change with the
+#     story (at_s in source seconds; the first starts at 0, each lasts until the next or the lesson card)
+#   lesson: {text: "the one idea to keep", sub: "الحلقة كاملة على يوتيوب", seconds: 3}   # closing card
