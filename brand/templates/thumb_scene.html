@@ -9,36 +9,45 @@
    The presenter may be a separate full-height layer (a real cut-out) in front of the scene. */
 body{width:1280px;height:720px;overflow:hidden;position:relative;background:#050b08}
 .scene{position:absolute;inset:0;background:url('${SCENE}') ${FOCUS}/cover}
+/* the brand frame: an emerald-night edge on every side, the same on every thumbnail */
 .frame{position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(ellipse 80% 84% at 50% 46%, rgba(5,11,8,0) 60%, rgba(5,11,8,${EDGE}) 100%)}
+  box-shadow:inset 0 0 0 6px rgba(5,11,8,.92), inset 0 0 70px 26px rgba(5,11,8,${EDGE});}
+/* a soft emerald-night shade only behind the words, so white and gold read on any scene */
+.scrim{position:absolute;pointer-events:none;${SCRIM_POS};
+  background:radial-gradient(ellipse 60% 60% at 50% 50%, rgba(5,11,8,${SCRIM}) 0%, rgba(5,11,8,${SCRIM}) 35%, rgba(5,11,8,0) 100%);
+  filter:blur(8px)}
 .wash{position:absolute;inset:0;pointer-events:none;background:${WASH}}
 .host{position:absolute;bottom:0;height:${HOST_H}px;left:${HOST_X}px;
   filter:drop-shadow(0 0 2px rgba(255,255,255,.10)) drop-shadow(0 24px 40px rgba(0,0,0,${HOST_SHADOW}))}
 .grain{position:absolute;inset:0;opacity:.05;mix-blend-mode:overlay;
   background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>")}
-.copy{position:absolute;${COPY_POS};direction:rtl;text-align:${COPY_ALIGN}}
+/* the shadow is drawn from the finished words (one shape), never per letter: per-letter shadows and edges leave
+   thin lines where joined Arabic letters meet; the same-colour stroke closes those joins */
+.copy{position:absolute;${COPY_POS};direction:rtl;text-align:${COPY_ALIGN};
+  filter:drop-shadow(0 6px 14px rgba(0,0,0,.75)) drop-shadow(0 2px 2px rgba(0,0,0,.6))}
+.light.copy,.light .copy{filter:drop-shadow(0 2px 10px rgba(255,255,255,.5))}
 .m{font:900 ${SIZE}px/1.16 Cairo;white-space:nowrap}
 /* dark scheme: white + gold */
-.dark .a{color:#fff;text-shadow:0 6px 24px rgba(0,0,0,.85),0 2px 4px rgba(0,0,0,.9)}
-.dark .b{color:#f5b400;text-shadow:0 6px 24px rgba(0,0,0,.85),0 2px 4px rgba(0,0,0,.9)}
+.dark .a{color:#fff;-webkit-text-stroke:2px #fff;paint-order:stroke fill;}
+.dark .b{color:#f5b400;-webkit-text-stroke:2px #f5b400;paint-order:stroke fill;}
 /* light scheme: emerald-night line + gold line on an emerald plate (gold alone vanishes on a light scene) */
-.light .a{color:#0b1f17;text-shadow:0 2px 14px rgba(255,255,255,.55)}
-.light .b{color:#f5b400;background:#0b1f17;padding:0 22px 12px;border-radius:12px;display:inline-block;margin-top:8px;
+.light .a{color:#0b1f17;-webkit-text-stroke:2px #0b1f17;paint-order:stroke fill}
+.light .b{color:#f5b400;-webkit-text-stroke:2px #f5b400;paint-order:stroke fill;background:#0b1f17;padding:0 22px 12px;border-radius:12px;display:inline-block;margin-top:8px;
   box-shadow:0 10px 26px rgba(5,11,8,.35)}
 /* over the presenter (centre layout) both lines sit on the emerald plate so they read on any clothes */
 .plated .m span{background:rgba(11,31,23,.92);padding:0 24px 12px;border-radius:12px;display:inline-block;margin-top:8px;
   text-shadow:none;box-shadow:0 10px 26px rgba(5,11,8,.35)}
-.plated .a{color:#fff}.plated .b{color:#f5b400}
+.plated .a{color:#fff;-webkit-text-stroke:2px #fff}.plated .b{color:#f5b400;-webkit-text-stroke:2px #f5b400}
 .m span:empty{display:none}
-.mark{position:absolute;${MARK_POS};bottom:34px;direction:rtl;text-align:${MARK_ALIGN}}
-.bar{height:4px;width:64px;border-radius:2px;margin-bottom:10px;display:inline-block}
-.brand{font:700 26px/1 Tajawal}
+.mark{position:absolute;${MARK_POS};top:26px;direction:rtl;text-align:${MARK_ALIGN};display:flex;align-items:center;gap:10px;flex-direction:row}
+.bar{height:3px;width:34px;border-radius:2px;display:inline-block}
+.brand{font:700 20px/1 Tajawal}
 .mark.dark .bar,.dark .mark .bar{background:#f5b400}.mark.dark .brand{color:#f5b400;text-shadow:0 2px 8px rgba(0,0,0,.9)}
 .mark.light .bar{background:#0b1f17}.mark.light .brand{color:#0b1f17;text-shadow:0 1px 6px rgba(255,255,255,.6)}
-</style></head><body class="${SCHEME}"><div class="scene"></div><div class="frame"></div><div class="wash"></div>
+</style></head><body class="${SCHEME}"><div class="scene"></div><div class="frame"></div><div class="wash"></div><div class="scrim"></div>
 ${HOST_HTML}<div class="grain"></div>
 <div class="copy ${PLATED}"><div class="m"><span class="a">${LINE1}</span></div><div class="m"><span class="b">${LINE2}</span></div></div>
-<div class="mark ${MARK_SCHEME}"><div><span class="bar"></span></div><div class="brand">${BRAND}</div></div>
+<div class="mark ${MARK_SCHEME}"><div class="brand">${BRAND}</div><span class="bar"></span></div>
 <script>
 // keep the words clear of the presenter: shrink any line wider than its side of the frame
 const MAXW = ${MAXW};

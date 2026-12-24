@@ -39,11 +39,11 @@ def _crop_face(img, f, size=360):
 LAYOUTS = {
     # presenter position -> where the title and the wordmark go
     "left":   dict(host="left:-10px", copy="right:52px;top:{top}px;width:660px", align="right",
-                   mark="right:56px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 640, 1240, 700)),
+                   mark="right:40px", mark_align="right", maxw=640, box=(600, 90, 1250, 420), mark_box=(1040, 16, 1240, 60)),
     "right":  dict(host="right:-10px", copy="left:52px;top:{top}px;width:660px", align="right",
-                   mark="left:56px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 640, 240, 700)),
+                   mark="left:40px", mark_align="left", maxw=640, box=(30, 90, 680, 420), mark_box=(40, 16, 240, 60)),
     "center": dict(host="left:50%;transform:translateX(-50%)", copy="left:60px;right:60px;bottom:96px",
-                   align="center", mark="right:56px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1040, 640, 1240, 700)),
+                   align="center", mark="right:40px", mark_align="right", maxw=1120, box=(80, 470, 1200, 690), mark_box=(1040, 16, 1240, 60)),
 }
 
 
@@ -148,8 +148,16 @@ def main(argv=None):
                         clean = a.out / f"{key}_clean.png"
                         cv2.imwrite(str(clean), img)
                         scene_uri = clean.as_uri()
-                    html = fill("thumb_scene.html", SCENE=scene_uri, FOCUS=d.get("focus", "center"),
-                                SCHEME=scheme, EDGE=".80" if scheme == "dark" else ".35", WASH="none",
+                    lay_name = d.get("layout", "left")
+                    top = int(d.get("top", 130))
+                    if lay_name == "center":
+                        scrim_pos = "left:40px;right:40px;bottom:40px;height:300px"
+                    elif lay_name == "right":
+                        scrim_pos = f"left:-60px;top:{top - 90}px;width:{maxw + 240}px;height:440px"
+                    else:
+                        scrim_pos = f"right:-60px;top:{top - 90}px;width:{maxw + 240}px;height:440px"
+                    html = fill("thumb_scene.html", SCRIM_POS=scrim_pos, SCRIM=str(d.get("scrim", ".62" if scheme == "dark" else "0")), SCENE=scene_uri, FOCUS=d.get("focus", "center"),
+                                SCHEME=scheme, EDGE=".70", WASH="none",
                                 HOST_HTML=host_html, HOST_H=host_h, HOST_X=host_x,
                                 PLATED="plated" if d.get("layout") == "center" else "",
                                 MARK_SCHEME=pick_scheme(scene_img, lay["mark_box"]),
