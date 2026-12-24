@@ -115,6 +115,13 @@ def main(argv=None):
                     host_html, host_h, host_x = "", int(720 * float(d.get("host_height", 1.0))), 0
                     maxw, copy_pos = lay["maxw"], lay["copy"].format(top=int(d.get("top", 130)))
                     if host_src is not None:
+                        # skin clean-up (thumbnail retouch rule): the green-screen spill on the chin, colour only
+                        f0 = facelock.detect(img)
+                        if f0 is not None:
+                            skin = facelock.face_mask(img.shape, f0)
+                            fixed = facelock.clean_spill(img, skin)
+                            w = np.clip(cv2.GaussianBlur(skin, (0, 0), 6) * 1.4, 0, 1)[..., None]
+                            img = (fixed * w + img * (1 - w)).astype(np.uint8)
                         cut = blackkey.cutout(img)
                         ys, xs = np.nonzero(cut[..., 3] > 10)
                         cut = cut[ys.min():ys.max() + 1, max(0, xs.min() - 4):xs.max() + 5]

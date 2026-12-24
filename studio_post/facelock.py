@@ -244,7 +244,7 @@ def clean_spill(img: np.ndarray, skin: np.ndarray) -> np.ndarray:
     med_a, med_b = np.median(lab[..., 1][sel]), np.median(lab[..., 2][sel])
     w = np.clip((lab[..., 0] - 0.55 * np.median(lab[..., 0][sel])) / 20, 0, 1)   # skin only, not glasses or brows
     a2 = np.maximum(lab[..., 1], med_a - 1)
-    b2 = np.clip(lab[..., 2], med_b - 4, med_b + 2)
+    b2 = np.clip(lab[..., 2], med_b - 6, med_b + 6)
     lab[..., 1] = lab[..., 1] + (a2 - lab[..., 1]) * w
     lab[..., 2] = lab[..., 2] + (b2 - lab[..., 2]) * w
     return cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
