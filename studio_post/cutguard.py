@@ -160,7 +160,10 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
             ws = words(program_wav, t - 3.0, t + 3.0, size)
             hit = _find(ws, word, t, start=not out) if word else None
             if word and not hit:  # Whisper heard it as another short word: take the word whose edge sits at t
-                near = [w for w in ws if abs((w[1] if out else w[0]) - t) <= 0.3]
+                # never drop the word: an out-point takes a word that ends at or after t, an in-point one that
+                # starts at or before t
+                near = [w for w in ws if abs((w[1] if out else w[0]) - t) <= 0.3 and
+                        ((w[1] >= t - 0.08) if out else (w[0] <= t + 0.08))]
                 if near:
                     w = min(near, key=lambda w: abs((w[1] if out else w[0]) - t))
                     hit = (w[0], w[1], w[2], 0.0)
@@ -182,6 +185,10 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                      "word_s": f"{hit[0]:.2f}-{hit[1]:.2f}" if hit else None,
                      "kept_side_db": round(kept, 1), "quiet_db": round(line, 1)}
             log.append(entry)
+            cut_word = _straddle(ws, f, 0.06)
+            if cut_word and not (hit and cut_word[0] == hit[0]):
+                bad.append(f"piece {i + 1} {entry['point']}-point at {f:.2f} s would cut the word «{cut_word[2]}» "
+                           f"({cut_word[0]:.2f}-{cut_word[1]:.2f} s)")
             if kept > line and kept > speech - 12:
                 bad.append(f"piece {i + 1} {entry['point']}-point near {t:.2f} s: no quiet edge at the word "
                            f"«{entry['word']}» ({kept:.1f} dB)")
