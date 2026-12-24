@@ -165,11 +165,13 @@ jobs:
           echo done
       - name: Probe
         if: inputs.words == '' && inputs.limit == '' && inputs.frames == '' && inputs.speed == ''
-        env: { P: "${{ inputs.path }}", S: "${{ inputs.start }}", D: "${{ inputs.dur }}", AF: "${{ inputs.af }}" }
+        env: { P: "${{ inputs.path }}", S: "${{ inputs.start }}", D: "${{ inputs.dur }}", AF: "${{ inputs.af }}", O: "${{ inputs.out }}" }
         run: |
           set -e
           rclone copyto "gdrive:$STUDIO_ROOT/$P" in.media
           mkdir -p out
+          # out=wav: also keep the probed span as a 16 kHz mono wav (for checking cut points offline)
+          if [ "$O" = "wav" ]; then ffmpeg -v error -ss "$S" -t "$D" -i in.media -vn -ac 1 -ar 16000 -c:a pcm_s16le out/clip16k.wav; fi
           ffmpeg -v error -ss "$S" -t "$D" -i in.media -vn -ac 1 -ar 48000 ${AF:+-af "$AF"} -c:a pcm_s16le out/a.wav
           ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,bit_rate -select_streams a -of default=nw=1 in.media
           python3 scripts/audio_probe.py out/a.wav "$S" out
