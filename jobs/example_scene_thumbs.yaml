@@ -2,13 +2,13 @@
 # Put it in 01_Inbox/<folder>/ with the generated images in 01_Inbox/<folder>/gemini/.
 # Each design: the generated image (file name without extension), the real photo it was generated from
 # (its face is the one put back; leave ref out to pick the photo with the closest head pose),
-# two lines of words (the second sits on the yellow bar) and the side of the frame kept free for them.
+# and two lines of words: the first white, the second gold. The brand system is fixed: presenter on the left,
+# title on the right, gold wordmark bottom-right, emerald edge.
 brand: true
 designs:
   - key: A
     image: scene_a
     ref: IMG_0001
     lines: ["first line", "second line"]
-    side: right        # right | left
-    top: 70            # px from the top of a 1280x720 frame
+    top: 130           # px from the top of a 1280x720 frame
     focus: center      # CSS background-position, if the scene must be shifted

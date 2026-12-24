@@ -80,11 +80,9 @@ def main(argv=None):
                 if img is not None:
                     clean = a.out / f"{key}_clean.png"
                     cv2.imwrite(str(clean), img)
-                    side = d.get("side", "right")
                     lines = list(d.get("lines") or ["", ""]) + [""]
                     html = fill("thumb_scene.html", SCENE=clean.as_uri(), FOCUS=d.get("focus", "center"),
-                                SIDE=side, AWAY="left" if side == "right" else "right",
-                                ALIGN=side, TOP=int(d.get("top", 70)),
+                                TOP=int(d.get("top", 130)),
                                 LINE1=lines[0], LINE2=lines[1], BRAND=brand)
                     png = br.render_html(html, a.out / f"{key}.png", 1280, 720, workdir=a.out)
                     jpg = a.out / f"{key}.jpg"
