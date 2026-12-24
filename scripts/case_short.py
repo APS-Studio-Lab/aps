@@ -243,6 +243,24 @@ def _pdf_page(pdf: Path, needle: str) -> int:
 def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
     """The real page: either an image of it, or the live url (with hl_text, the exact line is found and marked;
     alternates are tried in order). Never a recreation."""
+    if ev.get("image") and ev.get("hl_box"):
+        # an earlier capture of the real page (when the site now blocks the render machine): the same clipping
+        # and marked line as a live capture, from the line's box [x, y, w, h] in that image's pixels
+        from studio_post.inserts import _clip
+        img = Path(ev["image"])
+        if not img.is_absolute():
+            img = JOB_DIR / img
+        im = cv2.imread(str(img))
+        if im is None:
+            die(f"evidence image not readable: {ev['image']}")
+        _clip(im, [float(v) for v in ev.pop("hl_box")], ev, work, f"case{k}", im.shape[1] / float(ev.get("viewport", 1100)))
+        crop = cv2.imread(ev.pop("_crop"))
+        ar = crop.shape[1] / crop.shape[0]
+        ev["aspect"] = ar
+        if ev.get("hl"):
+            x, y, w, h = ev["hl"]
+            ev["hl"] = [x, y / ar, w, h / ar]
+        return
     if (ev.get("hl_text") or ev.get("pdf")) and not ev.get("image"):
         from studio_post.inserts import capture_page, capture_pdf
         from studio_post.util import StageError
