@@ -253,7 +253,10 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
         im = cv2.imread(str(img))
         if im is None:
             die(f"evidence image not readable: {ev['image']}")
+        hl_time = ev.pop("hl_at", None)   # a time in the short, not the clipping's "hl_at" position
         _clip(im, [float(v) for v in ev.pop("hl_box")], ev, work, f"case{k}", im.shape[1] / float(ev.get("viewport", 1100)))
+        if hl_time is not None:
+            ev["hl_at"] = hl_time
         crop = cv2.imread(ev.pop("_crop"))
         ar = crop.shape[1] / crop.shape[0]
         ev["aspect"] = ar
