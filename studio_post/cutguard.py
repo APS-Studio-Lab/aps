@@ -70,7 +70,7 @@ class Envelope:
         seg = self.db[lo:hi]
         return float(np.percentile(seg, 8)), float(np.percentile(seg, 75))
 
-    def quiet_line(self, t: float, frac: float = 0.30) -> float:
+    def quiet_line(self, t: float, frac: float = 0.35) -> float:
         floor, speech = self.levels(t)
         return floor + frac * max(6.0, speech - floor)
 
@@ -111,42 +111,47 @@ def _on_frame(env: Envelope, t: float, out: bool, line: float) -> float:
 
 
 def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict) -> list[list[float]]:
-    """Snap every in/out point of the pieces onto a word edge in a quiet spot, then test it. Returns the pieces."""
+    """Snap every in/out point of the pieces onto a word edge in a quiet spot, then test it. Returns the pieces.
+
+    Whisper's word edges are good to about a tenth of a second, so they only say where to look: the cut goes
+    to the quietest 10 ms near a word edge (an end for an out-point, a start for an in-point), the nearest such
+    spot to the asked time that is quiet and that no word runs across by more than `tolerance_s`."""
     env = Envelope(program_wav)
     size = cfg.get("model", "medium")
     max_move = float(cfg.get("max_move_s", 0.45))
+    tol = float(cfg.get("tolerance_s", 0.10))
     out_segs, log, bad = [], [], []
     for i, (a, b) in enumerate(segs):
         new = []
         for t, out in ((float(a), False), (float(b), True)):
             ws = words(program_wav, t - 3.0, t + 3.0, size)
-            hit = _straddle(ws, t)
-            edge = t
-            if hit:
-                edge = hit[1] if out else hit[0]
-                if abs(edge - t) > max_move:  # the nearer edge of that word is too far: take the other side
-                    alt = hit[0] if out else hit[1]
-                    if abs(alt - t) <= max_move:
-                        edge = alt
-            v = _valley(env, edge, edge - 0.06, edge + 0.10) if out else _valley(env, edge, edge - 0.10, edge + 0.06)
-            line = env.quiet_line(v)
-            f = _on_frame(env, v, out, line)
+            hit = _straddle(ws, t, tol)
+            edges = [t] + [(w[1] if out else w[0]) for w in ws if abs((w[1] if out else w[0]) - t) <= max_move]
+            cands = []
+            for e in sorted(set(round(x, 3) for x in edges), key=lambda x: abs(x - t)):
+                v = _valley(env, e, e - 0.10, e + 0.10)
+                line = env.quiet_line(v)
+                f = _on_frame(env, v, out, line)
+                ok = env.side(f, out) <= line and _straddle(ws, f, tol) is None and abs(f - t) <= max_move
+                # keep the word the cut was meant to include: in-points move earlier, out-points later, if they can\n                away = (f < t - 0.02) if out else (f > t + 0.02)\n                cands.append((not ok, away, abs(f - t), f, line))
+            cands.sort()
+            failed, _, _, f, line = cands[0]
             moved = f - t
-            hit2 = _straddle(ws, f)
-            quiet = env.side(f, out) <= line
             entry = {"piece": i + 1, "point": "out" if out else "in", "asked_s": round(t, 2), "cut_s": round(f, 3),
                      "moved_s": round(moved, 3), "kept_side_db": round(env.side(f, out), 1), "quiet_db": round(line, 1)}
             if hit:
                 entry["was_inside"] = f"{hit[2]} ({hit[0]:.2f}-{hit[1]:.2f})"
             log.append(entry)
-            if abs(moved) > max_move or hit2 or not quiet:
-                why = (f"runs into the word «{hit2[2]}» ({hit2[0]:.2f}-{hit2[1]:.2f} s)" if hit2 else
-                       f"is not quiet ({entry['kept_side_db']} dB, needs ≤ {entry['quiet_db']} dB)" if not quiet else
-                       f"would have to move {moved:+.2f} s")
+            if failed:
+                h2 = _straddle(ws, f, tol)
+                why = (f"would cut the word «{h2[2]}» ({h2[0]:.2f}-{h2[1]:.2f} s)" if h2 else
+                       f"has no quiet word edge within {max_move:.2f} s (best {entry['kept_side_db']} dB, needs ≤ {entry['quiet_db']} dB)")
                 bad.append(f"piece {i + 1} {entry['point']}-point at {t:.2f} s {why}")
             new.append(f)
         out_segs.append([round(new[0], 3), round(new[1], 3)])
     report["cut_guard"] = {"pieces": out_segs, "boundaries": log}
+    print("cut guard: " + "; ".join(f"{e['point']} {e['asked_s']:.2f}->{e['cut_s']:.3f} ({e['kept_side_db']}/{e['quiet_db']} dB)"
+                                     for e in log), flush=True)
     if bad:
         raise StageError("cut guard: a piece starts or ends inside a word. " + "; ".join(bad) +
                          ". Move that cut point to a pause (or to the other side of the word) in preview.segments.")
