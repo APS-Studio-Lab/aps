@@ -133,7 +133,9 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                 line = env.quiet_line(v)
                 f = _on_frame(env, v, out, line)
                 ok = env.side(f, out) <= line and _straddle(ws, f, tol) is None and abs(f - t) <= max_move
-                # keep the word the cut was meant to include: in-points move earlier, out-points later, if they can\n                away = (f < t - 0.02) if out else (f > t + 0.02)\n                cands.append((not ok, away, abs(f - t), f, line))
+                # keep the word the cut was meant to include: in-points move earlier, out-points later, if they can
+                away = (f < t - 0.02) if out else (f > t + 0.02)
+                cands.append((not ok, away, abs(f - t), f, line))
             cands.sort()
             failed, _, _, f, line = cands[0]
             moved = f - t
