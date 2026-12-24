@@ -279,6 +279,7 @@ function buildCard(C, k) {
   }
 
   window.render = (t) => {
+    (window._renderExtras || []).forEach((f) => f(t));
     file.style.opacity = seg(t, .2, .8);
     // tag drops in on its string, then sways
     const TAGS = D.tags || [{ text: D.tag, small: D.tag_small, at: D.tag_at ?? .3 }];
