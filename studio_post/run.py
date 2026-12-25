@@ -346,7 +346,7 @@ def main(argv=None):
             expect = []
             for a_, b_ in pv["segments"]:  # each piece's first and last caption word (timed on the source)
                 inside = [w for w in cw if float(a_) - 0.6 <= float(w["start"]) < float(b_) + 0.3]
-                expect.append((inside[0]["w"], inside[-1]["w"]) if inside else ("", ""))
+                expect.append([w["w"] for w in inside])
             pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect)
             report["cut_guard"]["expect"] = expect
         if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
@@ -381,13 +381,12 @@ def main(argv=None):
         takes = [(a, b) for a, b in takes if b > a]
         report.setdefault("edit", {})["preview"] = (" + ".join(f"{float(a):.2f}–{float(b):.2f}" for a, b in pv["segments"]) if pv.get("segments")
                                                     else f"{pv.get('start_s', 0):.1f}–{pv.get('end_s', 60):.1f}") + " s of the source"
-    _, master_wav = audio.cut_and_master(program, takes, work, edge_fade=0.06 if pv else 0.0)
+    _, master_wav = audio.cut_and_master(program, takes, work, edge_fade=0.012 if pv else 0.0)
     if pv and pv.get("segments") and cfg.get("cut_guard", {}).get("enabled", True):
         from . import cutguard
         cutguard.check_takes(program, takes, report)
-        ex = report.get("cut_guard", {}).get("expect") or [("", "")]
-        cutguard.check_output(work / "voice_cut.wav", report, cfg.get("cut_guard", {}).get("model", "large-v3"),
-                              first=ex[0][0], last=ex[-1][1])
+        ex = report.get("cut_guard", {}).get("expect") or [[]]
+        cutguard.check_output(work / "voice_cut.wav", report, first_words=ex[0], last_words=ex[-1])
 
     cap_cfg = cfg.get("captions", {"enabled": False})
     tr_cfg = cfg.get("transcript", {})

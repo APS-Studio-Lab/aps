@@ -142,58 +142,71 @@ def _find(ws, word: str, t: float, start: bool, within: float = 1.2):
     return best if best and best[3] >= 0.45 else None
 
 
-def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict,
-                   expect: list[tuple[str, str]] | None = None) -> list[list[float]]:
-    """Put every in/out point of the pieces just outside the first/last word, in its quiet edge, and test it.
+def _dips(env: Envelope, lo: float, hi: float, deep: float) -> list[float]:
+    """Local minima of the 10 ms loudness in [lo, hi] that are at or below `deep` dB."""
+    a, b = max(1, int(lo * 100)), min(len(env.db) - 1, int(hi * 100) + 1)
+    d = env.db
+    return [(k / 100) + 0.005 for k in range(a, b) if d[k] <= deep and d[k] <= d[k - 1] and d[k] <= d[k + 1]]
 
-    `expect` gives each piece's first and last word (from the hand-checked captions). Whisper finds those words
-    near the asked times; the cut goes to the quietest 10 ms just before the first word's start (in-point) or
-    just after the last word's end (out-point), on a video-frame boundary. A word that is not heard there, or an
-    edge that is not quiet, stops the job: nothing is guessed."""
+
+def _frame_at(env: Envelope, t: float, out: bool, deep: float) -> float | None:
+    """The video-frame boundary nearest t whose kept side (10 ms) is at or below `deep`."""
+    f0 = round(t * FPS)
+    for f in sorted({f0, f0 - 1, f0 + 1}, key=lambda f: abs(f / FPS - t)):
+        if env.side(f / FPS, out) <= deep:
+            return f / FPS
+    return None
+
+
+def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict,
+                   expect: list[list[str]] | None = None) -> list[list[float]]:
+    """Put every in/out point just outside the piece's first/last word, measured on the sound, then test it.
+
+    The piece's own caption words (hand-checked) are force-aligned to the audio around each boundary
+    (studio_post.align). An out-point goes to the first dip in loudness at or after the end of the last word,
+    an in-point to the last dip at or before the start of the first word, on a video-frame boundary. A short
+    silence inside a word (a stop consonant) comes before the word's end, so it is never taken. If the words
+    cannot be aligned, or no dip is near, the job stops."""
+    from . import align
     env = Envelope(program_wav)
-    size = cfg.get("model", "large-v3")
     out_segs, log, bad = [], [], []
     for i, (a, b) in enumerate(segs):
+        ws_piece = (expect[i] if expect and i < len(expect) else []) or []
         new = []
-        first, last = (expect[i] if expect and i < len(expect) else ("", ""))
-        for t, out, word in ((float(a), False, first), (float(b), True, last)):
-            ws = words(program_wav, t - 3.0, t + 3.0, size)
-            hit = _find(ws, word, t, start=not out) if word else None
-            if word and not hit:  # Whisper missed or misheard the word: trust the sound, a deep pause right at t
-                v0 = _valley(env, t, t - 0.15, t + 0.15)
-                if env.at(v0) <= env.quiet_line(v0) - 6:
-                    hit = (v0, v0, f"(pause at {v0:.2f})", 0.0)
-                    report.setdefault("warnings", []).append(
-                        f"cut guard: «{word}» not heard near {t:.2f} s; cut in the pause at {v0:.2f} s")
-            if word and not hit:
-                bad.append(f"piece {i + 1}: the {'last' if out else 'first'} word «{word}» is not heard near {t:.2f} s "
-                           f"(heard: {' '.join(w[2] for w in ws if abs((w[1] if out else w[0]) - t) < 1.2)})")
-                new.append(t)
+        for t, out in ((float(a), False), (float(b), True)):
+            floor, speech = env.levels(t)
+            deep = speech - 15.0
+            words = ws_piece[-4:] if out else ws_piece[:4]
+            entry = {"piece": i + 1, "point": "out" if out else "in", "asked_s": round(t, 2)}
+            if not words:
+                bad.append(f"piece {i + 1}: no caption words to align"); new.append(t); continue
+            al = align.align_words(program_wav, t - 2.5, t + 0.8, words) if out else \
+                align.align_words(program_wav, t - 0.8, t + 2.5, words)
+            w = next((x for x in (reversed(al) if out else al) if x), None)
+            if not w:
+                bad.append(f"piece {i + 1}: the {'last' if out else 'first'} words could not be aligned"); new.append(t)
                 continue
-            edge = (hit[1] if out else hit[0]) if hit else t
-            v = _valley(env, edge, edge - 0.06, edge + 0.12) if out else _valley(env, edge, edge - 0.12, edge + 0.06)
-            floor, speech = env.levels(v)
-            line = env.quiet_line(v)
-            f = _on_frame(env, v, out, line)
-            kept = env.side(f, out)
-            entry = {"piece": i + 1, "point": "out" if out else "in", "asked_s": round(t, 2), "cut_s": round(f, 3),
-                     "moved_s": round(f - t, 3), "word": hit[2] if hit else None,
-                     "word_s": f"{hit[0]:.2f}-{hit[1]:.2f}" if hit else None,
-                     "kept_side_db": round(kept, 1), "quiet_db": round(line, 1)}
+            edge = w[1] if out else w[0]
+            cands = _dips(env, edge - 0.01, edge + 0.20, deep) if out else _dips(env, edge - 0.20, edge + 0.01, deep)
+            cands = sorted(cands, key=lambda c: (c - edge) if out else (edge - c))
+            f = None
+            for c in cands:
+                f = _frame_at(env, c, out, deep)
+                if f is not None:
+                    break
+            entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", deep_db=round(deep, 1))
+            if f is None:
+                bad.append(f"piece {i + 1} {entry['point']}: no pause within 0.2 s of the word «{w[2]}» "
+                           f"(aligned {w[0]:.2f}-{w[1]:.2f} s)")
+                new.append(edge); log.append(entry); continue
+            entry.update(cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1))
             log.append(entry)
-            cut_word = _straddle(ws, f, 0.06)
-            from_pause = bool(hit) and str(hit[2]).startswith("(pause")
-            if cut_word and not from_pause and not (hit and cut_word[0] == hit[0]):
-                bad.append(f"piece {i + 1} {entry['point']}-point at {f:.2f} s would cut the word «{cut_word[2]}» "
-                           f"({cut_word[0]:.2f}-{cut_word[1]:.2f} s)")
-            if kept > line and kept > speech - 12:
-                bad.append(f"piece {i + 1} {entry['point']}-point near {t:.2f} s: no quiet edge at the word "
-                           f"«{entry['word']}» ({kept:.1f} dB)")
             new.append(f)
         out_segs.append([round(new[0], 3), round(new[1], 3)])
     report["cut_guard"] = {"pieces": out_segs, "boundaries": log}
-    print("cut guard: " + "; ".join(f"{e['point']} {e['asked_s']:.2f}->{e['cut_s']:.3f} «{e['word']}» {e['word_s']} "
-                                     f"({e['kept_side_db']}/{e['quiet_db']} dB)" for e in log), flush=True)
+    print("cut guard: " + "; ".join(f"{e['point']} {e['asked_s']:.2f}->{e.get('cut_s')} «{e.get('word')}» "
+                                     f"{e.get('word_s')} ({e.get('kept_side_db')}/{e.get('deep_db')} dB)" for e in log),
+          flush=True)
     if bad:
         raise StageError("cut guard: " + "; ".join(bad) + ". Fix that cut point in preview.segments.")
     return out_segs
@@ -216,28 +229,35 @@ def check_takes(program_wav: Path, takes: list[tuple[int, int]], report: dict) -
         raise StageError("cut guard: speech is cut mid-sound at " + "; ".join(bad))
 
 
-def check_output(audio: Path, report: dict, size: str = "large-v3", first: str = "", last: str = "") -> None:
-    """The finished short must start on its first word and end after its last complete word, with quiet edges."""
+def check_output(audio: Path, report: dict, size: str = "", first_words=None, last_words=None) -> None:
+    """The finished short must start before its first word and end after its last word, on quiet edges.
+
+    The first and last caption words are force-aligned to the finished audio: the first word may not start in
+    the first 10 ms, the last word may not end in the last 20 ms, and the file's first/last 10 ms must be a dip."""
+    from . import align
     env = Envelope(audio)
-    head = words(audio, 0.0, min(env.dur, 6.0), size)
-    ws = words(audio, max(0.0, env.dur - 6.0), env.dur, size)
-    tail = float(env.db[-1]) if len(env.db) else -120.0   # last 10 ms
-    line = env.quiet_line(env.dur - 0.5) + 3.0
-    lw = ws[-1] if ws else None
-    res = {"last_word": lw[2] if lw else None, "last_word_end_s": round(lw[1], 2) if lw else None,
-           "duration_s": round(env.dur, 2), "end_db": round(tail, 1), "quiet_db": round(line, 1)}
-    report.setdefault("cut_guard", {})["output"] = res
+    _, speech = env.levels(min(env.dur, 2.0))
+    deep = speech - 12.0
+    start, tail = float(env.db[0]), float(env.db[-1])
+    res = {"duration_s": round(env.dur, 2), "start_db": round(start, 1), "end_db": round(tail, 1), "deep_db": round(deep, 1)}
     problems = []
-    if tail > line:
-        problems.append(f"the file ends loud ({tail:.1f} dB > {line:.1f} dB): a word is cut at the end")
-    start = float(env.db[0]) if len(env.db) else -120.0   # first 10 ms: a word may begin right after
-    res.update(first_word=head[0][2] if head else None, start_db=round(start, 1))
-    if start > env.quiet_line(0.5) + 3.0:
-        problems.append(f"the file starts loud ({start:.1f} dB): the first word is cut")
-    # the words themselves: Whisper mishears short Ammia words, so a mismatch is reported, the loudness decides
-    if first and head and same_word(head[0][2], first) < 0.45:
-        report.setdefault("warnings", []).append(f"cut guard: first word heard «{head[0][2]}», expected «{first}»")
-    if last and ws and max(same_word(w[2], last) for w in ws[-2:]) < 0.45:
-        report.setdefault("warnings", []).append(f"cut guard: last word heard «{ws[-1][2]}», expected «{last}»")
+    if first_words:
+        al = [x for x in align.align_words(audio, 0.0, min(env.dur, 3.0), first_words[:4]) if x]
+        if al:
+            res["first_word"] = f"{al[0][2]} {al[0][0]:.2f}-{al[0][1]:.2f}"
+            if al[0][0] < 0.01:
+                problems.append(f"the first word «{al[0][2]}» starts at the very first frame")
+    if last_words:
+        al = [x for x in align.align_words(audio, max(0.0, env.dur - 3.0), env.dur, last_words[-4:]) if x]
+        if al:
+            res["last_word"] = f"{al[-1][2]} {al[-1][0]:.2f}-{al[-1][1]:.2f}"
+            if al[-1][1] > env.dur - 0.02:
+                problems.append(f"the last word «{al[-1][2]}» runs to the end of the file (ends {al[-1][1]:.2f} of {env.dur:.2f} s)")
+    if start > deep:
+        problems.append(f"the file starts loud ({start:.1f} dB > {deep:.1f} dB)")
+    if tail > deep:
+        problems.append(f"the file ends loud ({tail:.1f} dB > {deep:.1f} dB): a word is cut at the end")
+    report.setdefault("cut_guard", {})["output"] = res
+    print("cut guard (finished): " + str(res), flush=True)
     if problems:
         raise StageError("cut guard (finished short): " + "; ".join(problems))

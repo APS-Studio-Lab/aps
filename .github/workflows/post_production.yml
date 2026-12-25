@@ -46,6 +46,15 @@ jobs:
       - name: Python packages
         run: pip install -r requirements.txt
 
+      - name: Aligner (CPU torch, MMS_FA, uroman)
+        run: pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install -q uroman
+
+      - name: Aligner model cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/torch
+          key: mms-fa-v1
+
       - name: Whisper model cache
         uses: actions/cache@v4
         with:

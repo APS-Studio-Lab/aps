@@ -1,6 +1,12 @@
-"""The cut guard must move a cut out of a word onto the word's edge, and refuse a cut it cannot fix."""
-import sys, types, wave
+"""The cut guard must never end a piece inside its last word or start it inside its first word.
+
+The audio here is synthetic: words are tones, and «akter» has a 60 ms silent stop closure in the middle
+(like the «ت» of «أكتر»), followed by its last syllable. The aligner is mocked with the true word edges."""
+import sys
+import types
+import wave
 from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -9,14 +15,17 @@ from studio_post import cutguard  # noqa: E402
 from studio_post.util import StageError  # noqa: E402
 
 SR = 48000
-WORDS = [(1.00, 1.59, "a"), (1.64, 2.30, "b"), (2.90, 3.50, "c")]  # a and b nearly touch (50 ms)
+# word: (start, end, [silent gaps inside the word])
+WORDS = {"a": (1.00, 1.59, []), "akter": (1.64, 2.20, [(1.86, 1.92)]), "c": (2.24, 2.80, [])}
 
 
 def _wav(tmp: Path) -> Path:
-    x = np.random.default_rng(1).normal(0, 0.0008, int(SR * 5)).astype(np.float32)
+    x = np.random.default_rng(1).normal(0, 0.0008, int(SR * 4)).astype(np.float32)
     t = np.arange(len(x)) / SR
-    for a, b, _ in WORDS:
+    for a, b, gaps in WORDS.values():
         m = (t >= a) & (t < b)
+        for g0, g1 in gaps:
+            m &= ~((t >= g0) & (t < g1))
         x[m] += 0.3 * np.sin(2 * np.pi * 180 * t[m])
     p = tmp / "p.wav"
     with wave.open(str(p), "wb") as w:
@@ -25,33 +34,27 @@ def _wav(tmp: Path) -> Path:
     return p
 
 
-def test_snaps_out_of_a_word(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
-    p, rep = _wav(tmp_path), {}
-    segs = cutguard.guard_segments(p, [(1.30, 2.20)], {}, rep, [("a", "b")])  # starts inside "a", ends inside "b"
-    a, b = segs[0]
-    assert a <= 1.01 and b >= 2.29 and b <= 2.45
+def _mock_align(monkeypatch):
+    from studio_post import align
+    monkeypatch.setattr(align, "align_words",
+                        lambda wav, t0, t1, ws: [(WORDS[w][0], WORDS[w][1], w) if w in WORDS else None for w in ws])
 
 
-def test_refuses_when_the_word_is_not_heard(tmp_path, monkeypatch):
-    monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
-    p = _wav(tmp_path)
+def test_out_point_after_the_stop_closure(tmp_path, monkeypatch):
+    """Asked to end at 1.88 (inside the closure of «akter»): the cut must land after the word's real end."""
+    _mock_align(monkeypatch)
+    a, b = cutguard.guard_segments(_wav(tmp_path), [(0.95, 1.88)], {}, {}, [["a", "akter"]])[0]
+    assert 2.19 <= b <= 2.245
+    assert a <= 1.0
+
+
+def test_in_point_before_the_first_word(tmp_path, monkeypatch):
+    _mock_align(monkeypatch)
+    a, b = cutguard.guard_segments(_wav(tmp_path), [(1.70, 2.78)], {}, {}, [["akter", "c"]])[0]
+    assert 1.59 <= a <= 1.645
+
+
+def test_refuses_when_words_cannot_be_aligned(tmp_path, monkeypatch):
+    _mock_align(monkeypatch)
     with pytest.raises(StageError):
-        cutguard.guard_segments(p, [(1.0, 3.2)], {}, {}, [("a", "zzz")])  # not heard, and t is inside a word
-
-
-def test_out_point_between_touching_words(tmp_path, monkeypatch):
-    """a and b nearly touch (50 ms): the out-point after a must land in that gap, not inside b."""
-    monkeypatch.setattr(cutguard, "words", lambda *a, **k: WORDS)
-    p = _wav(tmp_path)
-    a, b = cutguard.guard_segments(p, [(0.9, 1.55)], {}, {}, [("a", "a")])[0]
-    assert 1.59 <= b <= 1.645
-
-
-def test_misheard_last_word_is_kept(tmp_path, monkeypatch):
-    """The caption says the piece ends on «b», Whisper heard it as «x»: the cut goes after it, never before it."""
-    ws = [(1.00, 1.59, "a"), (1.64, 2.95, "x"), (2.95, 3.50, "c")]  # "b" missed, merged into the next word
-    monkeypatch.setattr(cutguard, "words", lambda *a, **k: ws)
-    p = _wav(tmp_path)
-    a, b = cutguard.guard_segments(p, [(0.9, 2.2)], {}, {}, [("a", "b")])[0]
-    assert b >= 2.29
+        cutguard.guard_segments(_wav(tmp_path), [(1.0, 2.2)], {}, {}, [["zzz"]])
