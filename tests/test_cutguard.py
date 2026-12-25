@@ -84,3 +84,20 @@ def test_take_check_accepts_an_aligned_out_point_with_no_pause(tmp_path):
     cutguard.check_takes(p, [(int(0.5 * cutguard.FPS), f1)], rep)
     with pytest.raises(StageError):
         cutguard.check_takes(p, [(int(0.5 * cutguard.FPS), f1)], {})
+
+
+def test_in_point_with_no_pause_starts_just_before_the_word(tmp_path, monkeypatch):
+    """«akter» follows «a» with only 50 ms between; force «a» to run into it: the cut starts the piece on the
+    frame boundary before «akter»'s onset, never inside it, and the take check accepts it."""
+    global WORDS
+    old = dict(WORDS)
+    WORDS = {"a": (1.00, 1.64, []), "akter": (1.64, 2.20, [(1.86, 1.92)]), "c": (2.24, 2.80, [])}
+    try:
+        p = _wav(tmp_path)
+        _mock_align(monkeypatch)
+        rep = {}
+        segs = cutguard.guard_segments(p, [[1.64, 2.80]], {}, rep, [["akter", "c"]])
+        assert 1.64 - 0.045 <= segs[0][0] <= 1.64 - 0.010
+        assert rep["cut_guard"]["boundaries"][0].get("voiced_start")
+    finally:
+        WORDS = old

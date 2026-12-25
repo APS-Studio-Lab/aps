@@ -231,6 +231,12 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                 if f is not None:
                     break
             entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", deep_db=round(deep, 1))
+            if f is None and not out:
+                # no pause before the first word (the word before runs straight into it): start on the frame
+                # boundary just before the word's aligned onset, at least 10 ms ahead of it, so the word is whole
+                # and at most one frame of the word before is kept (a vowel tail, softened by the edge fade)
+                f = int((edge - 0.010) * FPS) / FPS
+                entry.update(voiced_start=True)
             if f is None:
                 bad.append(f"piece {i + 1} {entry['point']}: no pause within 0.2 s of the word «{w[2]}» "
                            f"(aligned {w[0]:.2f}-{w[1]:.2f} s)")
@@ -256,12 +262,13 @@ def check_takes(program_wav: Path, takes: list[tuple[int, int]], report: dict) -
     # pause (its noise starts right there), so the kept side is loud by design; the finished-audio check
     # (check_output) verifies these with alignment instead
     aligned = [e["cut_s"] for e in report.get("cut_guard", {}).get("boundaries", []) if e.get("voiced_end")]
+    aligned_in = [e["cut_s"] for e in report.get("cut_guard", {}).get("boundaries", []) if e.get("voiced_start")]
     for k, (f0, f1) in enumerate(takes):
         t_in, t_out = f0 / FPS, (f1 + 1) / FPS
         for t, out in ((t_in, False), (t_out, True)):
             if (not out and k > 0 and takes[k - 1][1] + 1 == f0) or (out and k + 1 < len(takes) and takes[k + 1][0] == f1 + 1):
                 continue  # not a cut: the next take carries straight on
-            if out and any(abs(t - c) < 0.5 / FPS for c in aligned):
+            if any(abs(t - c) < 0.5 / FPS for c in (aligned if out else aligned_in)):
                 continue
             line = env.quiet_line(t)
             if env.side(t, out) > line + 3.0:
@@ -295,7 +302,8 @@ def check_output(audio: Path, report: dict, size: str = "", first_words=None, la
             res["last_word"] = f"{al[-1][2]} {al[-1][0]:.2f}-{al[-1][1]:.2f}"
             if al[-1][1] > env.dur - 0.02:
                 problems.append(f"the last word «{al[-1][2]}» runs to the end of the file (ends {al[-1][1]:.2f} of {env.dur:.2f} s)")
-    if start > deep:
+    b0 = (report.get("cut_guard", {}).get("boundaries") or [{}])[0]
+    if start > deep and not b0.get("voiced_start"):
         problems.append(f"the file starts loud ({start:.1f} dB > {deep:.1f} dB)")
     # the end may still carry the decay of the last sound; what matters is that the word ends before the file
     # does (aligned above) and that no new word starts: the next word's onset is excluded by _voiced_end
