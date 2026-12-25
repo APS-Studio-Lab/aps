@@ -184,6 +184,21 @@ def _voiced_end(wav: Path, edge: float, word: str, speech: float, limit: float =
     return t
 
 
+def _out_frame(stop: float, edge: float, word: str) -> float:
+    """The video-frame boundary for an out-point whose sound stops at `stop`. A voiced ending is cut at the
+    boundary at or just before the stop (the next word's noise begins right there). A word ending in a voiceless
+    letter («ش», «س», «ت»...) is cut at the boundary at or after the stop: rounding down would take up to a frame
+    off its hiss, which is how «الكاوتش» lost its end; the 12 ms edge fade covers the few ms that follow."""
+    import math
+    letters = [c for c in word if c.isalpha()]
+    if letters and letters[-1] in VOICELESS_END:
+        return math.ceil(stop * FPS - 1e-6) / FPS
+    f = round(stop * FPS - 0.25) / FPS
+    if f < edge:
+        f = round(stop * FPS + 0.49) / FPS
+    return f
+
+
 def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict,
                    expect: list[list[str]] | None = None) -> list[list[float]]:
     """Put every in/out point just outside the piece's first/last word, measured on the sound, then test it.
@@ -215,9 +230,7 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
             edge = w[1] if out else w[0]
             if out:  # where the word's own sound stops; then the cut goes there, not into the next word
                 stop = _voiced_end(program_wav, edge, w[2], speech)
-                f = round(stop * FPS - 0.25) / FPS   # the frame boundary at or just before that point
-                if f < edge:
-                    f = round(stop * FPS + 0.49) / FPS
+                f = _out_frame(stop, edge, w[2])
                 entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", sound_end_s=round(stop, 3), deep_db=round(deep, 1),
                              cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1),
                              voiced_end=True)

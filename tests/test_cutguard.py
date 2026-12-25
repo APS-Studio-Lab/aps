@@ -101,3 +101,12 @@ def test_in_point_with_no_pause_starts_just_before_the_word(tmp_path, monkeypatc
         assert rep["cut_guard"]["boundaries"][0].get("voiced_start")
     finally:
         WORDS = old
+
+
+def test_voiceless_ending_is_never_rounded_into_its_hiss():
+    """«الكاوتش» ends in «ش»: its hiss runs to the stop, so the frame boundary must be at or after it."""
+    stop = 332.23
+    f = cutguard._out_frame(stop, 332.18, "الكاوتش.")
+    assert f >= stop and f - stop < 1 / cutguard.FPS
+    g = cutguard._out_frame(270.935, 270.86, "أكتر.")      # voiced «ر»: at or before the next word's noise
+    assert g <= 270.935
