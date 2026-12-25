@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Cairo;src:url(${FONTS}/Cairo-Black.ttf)}@font-face{font-family:Tajawal;src:url(${FONTS}/Tajawal-Bold.ttf)}
+/* cover for a vertical short: a real, untouched frame of the short (clean, no captions), the title at the top
+   (white line + one gold line, Cairo Black) and the channel mark small at the bottom. Text only from here. */
+*{margin:0;padding:0;box-sizing:border-box}html,body{width:1080px;height:1920px;overflow:hidden;background:#050b08}
+.bg{position:absolute;inset:0;background:url("${BG}") center/cover no-repeat}
+.shade{position:absolute;left:0;right:0;top:0;height:900px;background:linear-gradient(#050b08ee 0%,#050b08b0 45%,#050b0800 100%)}
+.foot{position:absolute;left:0;right:0;bottom:0;height:340px;background:linear-gradient(#050b0800,#050b08c0)}
+.t{position:absolute;top:${TOP}px;left:50px;right:50px;direction:rtl;text-align:center}
+.l{display:table;margin:0 auto;font-family:Cairo;font-weight:900;color:#fff;line-height:1.18;white-space:nowrap;
+   text-shadow:0 6px 26px rgba(0,0,0,.75)}
+.l1{font-size:${S1}px}.l2{font-size:${S2}px;color:#f5b400}
+.mark{position:absolute;bottom:110px;left:0;right:0;text-align:center;font:700 54px Tajawal;color:#f5b400;direction:rtl;
+   text-shadow:0 3px 14px rgba(0,0,0,.8)}
+</style></head><body><div class="bg"></div><div class="shade"></div><div class="foot"></div>
+<div class="t"><div class="l l1">${L1}</div><div class="l l2">${L2}</div></div><div class="mark">${MARK}</div>
+<script>document.fonts.ready.then(()=>{for(const e of document.querySelectorAll('.l')){let s=parseFloat(getComputedStyle(e).fontSize);
+while(e.getBoundingClientRect().width>980&&s>60){s-=4;e.style.fontSize=s+'px'}};document.body.dataset.ready=1})</script></body></html>
