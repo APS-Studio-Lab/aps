@@ -219,7 +219,8 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                 if f < edge:
                     f = round(stop * FPS + 0.49) / FPS
                 entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", sound_end_s=round(stop, 3), deep_db=round(deep, 1),
-                             cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1))
+                             cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1),
+                             voiced_end=True)
                 log.append(entry); new.append(f)
                 continue
             cands = _dips(env, edge - 0.01, edge + 0.20, deep) if out else _dips(env, edge - 0.20, edge + 0.01, deep)
@@ -251,11 +252,17 @@ def check_takes(program_wav: Path, takes: list[tuple[int, int]], report: dict) -
     """Every boundary the picture and sound are cut at (piece edges and tightened pauses) must be quiet."""
     env = Envelope(program_wav)
     bad = []
+    # out-points placed by the aligner where the last word's voice stops: the next word can follow with no
+    # pause (its noise starts right there), so the kept side is loud by design; the finished-audio check
+    # (check_output) verifies these with alignment instead
+    aligned = [e["cut_s"] for e in report.get("cut_guard", {}).get("boundaries", []) if e.get("voiced_end")]
     for k, (f0, f1) in enumerate(takes):
         t_in, t_out = f0 / FPS, (f1 + 1) / FPS
         for t, out in ((t_in, False), (t_out, True)):
             if (not out and k > 0 and takes[k - 1][1] + 1 == f0) or (out and k + 1 < len(takes) and takes[k + 1][0] == f1 + 1):
                 continue  # not a cut: the next take carries straight on
+            if out and any(abs(t - c) < 0.5 / FPS for c in aligned):
+                continue
             line = env.quiet_line(t)
             if env.side(t, out) > line + 3.0:
                 bad.append(f"{'out' if out else 'in'}-point {t:.2f} s ({env.side(t, out):.1f} dB > {line + 3:.1f} dB)")

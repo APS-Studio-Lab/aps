@@ -73,3 +73,14 @@ def test_out_point_stops_before_the_next_words_noise(tmp_path):
         w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
     end = cutguard._voiced_end(p, 0.42, "أكتر", -12.0)
     assert 0.49 <= end <= 0.52
+
+
+def test_take_check_accepts_an_aligned_out_point_with_no_pause(tmp_path):
+    """A cut placed at the end of a word's voice is loud on the kept side; check_takes must not refuse it,
+    but must still refuse an unguarded loud cut."""
+    p = _wav(tmp_path)
+    f1 = int(round(2.20 * cutguard.FPS)) - 1          # out at 2.20 s, the end of «akter», loud on the kept side
+    rep = {"cut_guard": {"boundaries": [{"point": "out", "cut_s": (f1 + 1) / cutguard.FPS, "voiced_end": True}]}}
+    cutguard.check_takes(p, [(int(0.5 * cutguard.FPS), f1)], rep)
+    with pytest.raises(StageError):
+        cutguard.check_takes(p, [(int(0.5 * cutguard.FPS), f1)], {})
