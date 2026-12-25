@@ -501,7 +501,7 @@ def main(argv=None):
         l_start = max(0.0, dur - float(lesson.get("seconds", 3))) if lesson else dur
         if lesson:
             png = br.render_html(fill("lesson_card.html", KICKER=lesson.get("kicker", "الدرس"), TEXT=lesson["text"],
-                                      SUB=lesson.get("sub", ""), TOP=int(lesson.get("top", 300))),
+                                      SUB=lesson.get("sub", ""), TOP=int(lesson.get("top", 180)), STR=int(lesson.get("top", 180)) + 10),
                                  work / "lesson.png", 1080, 1920, transparent=True)
             cap_entries.append({"start_s": l_start, "end_s": dur + 1, "png": png, "y": 0})
         titles = short.get("titles") or []  # titles that move with the story: [{at_s: source s, lines: [..]}]
