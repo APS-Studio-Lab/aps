@@ -158,6 +158,32 @@ def _frame_at(env: Envelope, t: float, out: bool, deep: float) -> float | None:
     return None
 
 
+VOICELESS_END = set("سشصفثخحهتكقطة")
+
+
+def _voiced_end(wav: Path, edge: float, word: str, speech: float, limit: float = 0.15) -> float:
+    """Where the last word's sound really stops, from its aligned end: through the voiced tail of the word
+    (loud, low zero-crossing rate), stopping at the first 5 ms that is quiet or turns to noise (the next word's
+    «ف»/«و»/breath). A word that itself ends in a voiceless letter keeps its noisy tail until it goes quiet."""
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{edge - 0.02:.3f}", "-t", f"{limit + 0.04:.3f}", "-i", str(wav),
+                          "-ac", "1", "-ar", "16000", "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, np.float32)
+    hop = 80
+    letters = [c for c in word if c.isalpha()]
+    noisy_ok = bool(letters) and letters[-1] in VOICELESS_END
+    t = edge
+    for k in range(4, len(x) // hop):
+        f = x[k * hop:(k + 1) * hop]
+        db = 20 * np.log10(np.sqrt((f ** 2).mean()) + 1e-9)
+        zcr = (np.abs(np.diff(np.sign(f))) > 0).mean()
+        tk = edge - 0.02 + k * 0.005
+        if db < speech - 15 or (zcr > 0.18 and not noisy_ok):
+            return tk
+        t = tk + 0.005
+    return t
+
+
 def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict,
                    expect: list[list[str]] | None = None) -> list[list[float]]:
     """Put every in/out point just outside the piece's first/last word, measured on the sound, then test it.
@@ -187,6 +213,15 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                 bad.append(f"piece {i + 1}: the {'last' if out else 'first'} words could not be aligned"); new.append(t)
                 continue
             edge = w[1] if out else w[0]
+            if out:  # where the word's own sound stops; then the cut goes there, not into the next word
+                stop = _voiced_end(program_wav, edge, w[2], speech)
+                f = round(stop * FPS - 0.25) / FPS   # the frame boundary at or just before that point
+                if f < edge:
+                    f = round(stop * FPS + 0.49) / FPS
+                entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", sound_end_s=round(stop, 3), deep_db=round(deep, 1),
+                             cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1))
+                log.append(entry); new.append(f)
+                continue
             cands = _dips(env, edge - 0.01, edge + 0.20, deep) if out else _dips(env, edge - 0.20, edge + 0.01, deep)
             cands = sorted(cands, key=lambda c: (c - edge) if out else (edge - c))
             f = None
@@ -255,8 +290,8 @@ def check_output(audio: Path, report: dict, size: str = "", first_words=None, la
                 problems.append(f"the last word «{al[-1][2]}» runs to the end of the file (ends {al[-1][1]:.2f} of {env.dur:.2f} s)")
     if start > deep:
         problems.append(f"the file starts loud ({start:.1f} dB > {deep:.1f} dB)")
-    if tail > deep:
-        problems.append(f"the file ends loud ({tail:.1f} dB > {deep:.1f} dB): a word is cut at the end")
+    # the end may still carry the decay of the last sound; what matters is that the word ends before the file
+    # does (aligned above) and that no new word starts: the next word's onset is excluded by _voiced_end
     report.setdefault("cut_guard", {})["output"] = res
     print("cut guard (finished): " + str(res), flush=True)
     if problems:

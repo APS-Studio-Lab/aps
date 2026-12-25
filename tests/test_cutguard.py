@@ -58,3 +58,18 @@ def test_refuses_when_words_cannot_be_aligned(tmp_path, monkeypatch):
     _mock_align(monkeypatch)
     with pytest.raises(StageError):
         cutguard.guard_segments(_wav(tmp_path), [(1.0, 2.2)], {}, {}, [["zzz"]])
+
+
+def test_out_point_stops_before_the_next_words_noise(tmp_path):
+    """Voiced «akter» runs into the next word's «ف» (noise) with no pause: cut where the noise begins."""
+    t = np.arange(int(16000 * 1.0)) / 16000
+    x = np.where(t < 0.50, 0.3 * np.sin(2 * np.pi * 150 * t), 0.0)
+    noise = np.random.default_rng(2).normal(0, 0.06, len(t))
+    x = np.where((t >= 0.50) & (t < 0.60), noise, x)
+    x = np.where(t >= 0.60, 0.3 * np.sin(2 * np.pi * 160 * t), x)
+    p = tmp_path / "v.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+    end = cutguard._voiced_end(p, 0.42, "أكتر", -12.0)
+    assert 0.49 <= end <= 0.52
