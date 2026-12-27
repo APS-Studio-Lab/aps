@@ -1,0 +1,38 @@
+name: Overlay cards on a finished render
+# Lays cards over a file that is already rendered (02_Renders/<job>/), in minutes: only the seconds around each card are
+# encoded again. The cards are read from <spec> in the same folder. The original is never changed. Logs show no names.
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: "Render folder under 02_Renders (the job name)", required: true }
+      out: { description: "Tag for the new file, e.g. v2", required: true }
+      stills: { description: "Seconds to look at in the result (space separated)", required: false, default: "" }
+env:
+  STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
+jobs:
+  overlay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/tools.sh && pip install -q -r requirements.txt
+      - name: Drive access
+        env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
+        run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: Overlay
+        env: { J: "${{ inputs.job }}", O: "${{ inputs.out }}", ST: "${{ inputs.stills }}", CHROME_PATH: /usr/bin/google-chrome }
+        run: |
+          set -eo pipefail
+          echo "::add-mask::$J"
+          D="gdrive:$STUDIO_ROOT/02_Renders/$J"
+          rclone copyto "$D/${J}_master_4k.mp4" in.mp4 -q && rclone copyto "$D/cards_$O.yaml" cards.yaml -q || { echo "STOPPED: master or cards file missing"; exit 1; }
+          mkdir -p out up
+          python scripts/overlay_finished.py in.mp4 cards.yaml out/new.mp4 > ov.log 2>&1 || { rclone copyto ov.log "$D/overlay_$O.log" -q; echo "STOPPED: see the log in Drive"; exit 1; }
+          mv out/new.mp4 "up/${J}_${O}_master_4k.mp4"
+          ffmpeg -v info -i "up/${J}_${O}_master_4k.mp4" -map 0:a -af ebur128=peak=true -f null - 2>&1 | grep -E "^ +(I|Peak):" | tail -2
+          n=0; for t in $ST; do n=$((n+1)); ffmpeg -v error -y -ss "$t" -i "up/${J}_${O}_master_4k.mp4" -frames:v 1 -vf scale=960:-2 "s_$(printf %03d $n).jpg"; done
+          [ $n -gt 0 ] && ffmpeg -v error -y -framerate 1 -i s_%03d.jpg -vf "tile=2x$(( (n+1)/2 )):padding=6" -frames:v 1 -q:v 3 "up/${J}_${O}_stills.jpg"
+          rclone copy up "$D" -q; echo done

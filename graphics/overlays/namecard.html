@@ -68,6 +68,7 @@ s.sheet.innerHTML = `
 const clip = el("div", "clip", s.holder);
 clip.style.left = (D.photo ? 0.17 * W : 0.12 * W) + "px";
 clip.style.top = (D.photo ? 0.17 * H - 40 * U : -30 * U) + "px";
+if (!D.photo) clip.style.display = "none";   // nothing to hold: no empty clip
 
 window.render = (t) => {
   placeSheet(s, t, 0.0, { from: V ? [0, 0.6] : [side === "left" ? -0.55 : 0.55, 0.06], dur: .7,
