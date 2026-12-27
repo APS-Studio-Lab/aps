@@ -461,4 +461,58 @@ const DIAGRAMS = {
     }
     return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .5));
   },
+  // the environmental school: outside forces press on the company, it reacts, they decide (beats: react, f0..f2, decide)
+  environment(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [], c = V ? [W / 2, 1230] : [W / 2, 640], r = V ? 165 : 150;
+    S.push(...heading(W, V, D, "المدرسة البيئية", D.title_en || "The Environmental School", .1, V ? 200 : 100));
+    S.push({ k: "circle", c, r, t: .4, dur: .6, w: 5 });
+    S.push({ k: "text", x: c[0], y: c[1] + 16, s: D.center || "الشركة", size: 60, t: .7 });
+    const tr = T(D, "react", 1.6);
+    S.push({ k: "text", x: c[0], y: c[1] + r + 95, s: D.react || "بتعمل رد فعل", size: 50, red: true, t: tr });
+    const F = D.forces || ["الاقتصاد", "التكنولوجيا", "القوانين"];
+    const at = V ? [[W * .80, 480], [W * .5, 700], [W * .20, 480]] : [[W * .84, 400], [W * .84, 860], [W * .16, 400]];
+    let last = tr;
+    F.forEach((f, i) => {
+      const [x, y] = at[i], t = Math.max(T(D, `f${i}`, last + 1), last + .3); last = t;
+      S.push({ k: "text", x, y, s: f, size: 56, t });
+      const px = V ? x : x + (x > c[0] ? -190 : 190), py = V ? y + 45 : y - 10;
+      const a = Math.atan2(c[1] - py, c[0] - px);
+      S.push({ k: "arrow", p: [px, py, c[0] - Math.cos(a) * (r + 25), c[1] - Math.sin(a) * (r + 25)], t: t + .25, dur: .45, w: 5 });
+    });
+    const td = Math.max(T(D, "decide", last + 1.5), last + .8);
+    S.push({ k: "text", x: V ? W / 2 : W * .16, y: V ? 1640 : 850, s: D.decide || "مين يعيش.. ومين يموت", size: V ? 60 : 50, red: true, t: td });
+    S.push({ k: "line", p: V ? [W * .25, 1680, W * .75, 1680] : [W * .05, 890, W * .27, 890], t: td + .4, dur: .4, red: true, w: 5 });
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .8));
+  },
+
+  // the same thing on two sides: rows of {mid, r, l}, each side's line lands on its own words
+  // (beats: m0, r0, l0, m1, ...; same: the closing line D.close). hold_rows: rows already on the board at the start
+  parallel(W, H, V, D) {
+    const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
+    const S = [], rows = D.rows || [], held = D.hold_rows || 0;
+    const xr = V ? W * .76 : W * .77, xl = V ? W * .24 : W * .23, y0 = V ? 340 : 190, big = V ? 60 : 70;
+    S.push({ k: "text", id: "rh", x: xr, y: y0, s: D.right, size: big, t: .2 });
+    S.push({ k: "text", x: xl, y: y0, s: D.left, size: big, red: true, t: .4 });
+    if (D.right_en) S.push({ k: "text", x: xr, y: y0 + 46, s: D.right_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .35 });
+    if (D.left_en) S.push({ k: "text", x: xl, y: y0 + 46, s: D.left_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .55 });
+    const top = y0 + (V ? 330 : 230), gap = V ? 360 : D.gap || 255;
+    let last = .6;
+    rows.forEach((w, i) => {
+      const y = top + i * gap, h = i < held;
+      const tm = h ? .5 : Math.max(T(D, `m${i}`, last + .6), last); if (!h) last = tm + .2;
+      S.push({ k: "text", x: W / 2, y, s: w.mid, size: V ? 56 : 54, red: true, t: tm });
+      if (w.en) S.push({ k: "text", x: W / 2, y: y + 40, s: w.en, size: 26, font: "Typewriter", bold: false, dim: true, t: tm + .1 });
+      const tr = h ? .6 : Math.max(T(D, `r${i}`, last + .8), last), tl = h ? .7 : Math.max(T(D, `l${i}`, tr + 1), tr + .2); if (!h) last = tl;
+      const yy = V ? y + 130 : y, s = V ? 42 : 46;
+      if (!V) S.push({ k: "arrow", p: [W / 2 + 190, y - 14, xr - 235, y - 14], t: tr, dur: .3, w: 4 }, { k: "arrow", p: [W / 2 - 190, y - 14, xl + 235, y - 14], t: tl, dur: .3, w: 4 });
+      S.push({ k: "text", x: xr, y: yy, s: w.r, size: s, t: tr + .15 }, { k: "text", x: xl, y: yy, s: w.l, size: s, t: tl + .15 });
+    });
+    if (D.close) {
+      const tc = Math.max(T(D, "close", last + 1.2), last + .5), yc = V ? 1650 : 960;
+      S.push({ k: "text", x: W / 2, y: yc, s: D.close, size: V ? 54 : 56, red: true, t: tc });
+      S.push({ k: "line", p: [W * .32, yc + 32, W * .68, yc + 32], t: tc + .4, dur: .4, red: true, w: 5 });
+    }
+    return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .8));
+  },
 };

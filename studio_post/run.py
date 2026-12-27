@@ -105,7 +105,7 @@ def _match_exposure(plate_v: Path, plate_h: Path, report: dict, dim: float = 1.0
     report.setdefault("look", {})["tall_set_behind_presenter"] = f"{lv:.0f} -> {lv * g:.0f} (episode {lh:.0f})"
 
 
-def _cards_apart(brk: list[dict], out_dir: Path, name: str, report: dict, vcodec: list[str]) -> None:
+def _cards_apart(brk: list[dict], out_dir: Path, name: str, report: dict, vcodec: list[str], speed: float = 1.0) -> None:
     """Each card (intro, chapters, outro) as its own 16:9 file, plus cards.txt: where each one goes in the clean
     master (the master has the program's own cuts, so later times shift back by the time cut before them)."""
     lines, shift, n = [], 0.0, 0
@@ -122,7 +122,7 @@ def _cards_apart(brk: list[dict], out_dir: Path, name: str, report: dict, vcodec
         if b["t"] < 0:
             at = "after the last frame"
         else:
-            m = b["t"] - shift
+            m = (b["t"] - shift) / speed   # on the finished master, after output.speed
             at = f"{int(m // 60)}:{m % 60:06.3f} ({m:.3f} s)"
             shift += max(0.0, b["back"] - b["t"])
         lines.append(f"{f.name}\t{b['seconds']:.1f} s\tinsert at {at}")
@@ -676,6 +676,8 @@ def main(argv=None):
     if done != len(frames):
         raise StageError(f"rendered {done} of {len(frames)} frames")
 
+    sp = float(cfg.get("output", {}).get("speed", 1) or 1)
+    sped = set()   # outputs already sped up inside their final encode
     outputs = {}
     for tag, fname in (("h", "master_16x9.mp4"), ("v", "short_9x16.mp4")):
         if tag == "v" and not vertical_on():
@@ -697,7 +699,7 @@ def main(argv=None):
             # card replaces), and every card is its own file with the time it goes at in this master
             spl = [dict(b, h=None, v=None) if b["kind"] != "cut" else b for b in brk if b["t"] >= 0 and b["back"] > b["t"]]
             if tag == "h":
-                _cards_apart(brk, out_dir, name, report, vcodec)
+                _cards_apart(brk, out_dir, name, report, vcodec, sp)
         else:
             spl = brk
         if spl:  # breaks stop the program: join the parts first, then cut each break in (picture and sound)
@@ -708,14 +710,20 @@ def main(argv=None):
             vc = vcodec[2:] if post else ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"]
             breaks.splice(joined, master_wav, spl, tag, w_, h_, out, vc, post)
         else:
+            vc_, af_ = list(vcodec), "apad"
+            if sp != 1 and vc_[0] == "-vf":   # the master is encoded here anyway: speed it up in the same pass
+                vc_[1] = f"setpts=PTS/{sp},fps={FPS}," + vc_[1]
+                af_ = f"atempo={sp},aresample=48000,apad"
+                sped.add(out)
             run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(master_wav),
-                 "-map", "0:v", "-map", "1:a"] + vcodec + ["-af", "apad", "-c:a", "aac", "-b:a", "192k", "-shortest",
+                 "-map", "0:v", "-map", "1:a"] + vc_ + ["-af", af_, "-c:a", "aac", "-b:a", "192k", "-shortest",
                  "-movflags", "+faststart", str(out)])
         outputs[out.name.replace(f"{name}_", "")] = out
 
-    sp = float(cfg.get("output", {}).get("speed", 1) or 1)
     if sp != 1:  # a faster cut for the short platforms: picture and sound together, voice pitch kept (atempo)
         for k, o in outputs.items():
+            if o in sped:
+                continue
             tmp = o.with_name(o.stem + "_sp.mp4")
             run(["ffmpeg", "-v", "error", "-y", "-i", str(o), "-map", "0:v:0", "-map", "0:a:0",
                  "-vf", f"setpts=PTS/{sp},fps=30", "-af", f"atempo={sp},aresample=48000",

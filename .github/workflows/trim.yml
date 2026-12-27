@@ -23,6 +23,10 @@ on:
         description: "true = cut even where no pause is found (not advised)"
         required: false
         default: "false"
+      stills:
+        description: "Only write frames at these seconds (space separated) as one contact sheet; no cut, no transcript"
+        required: false
+        default: ""
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 
@@ -43,7 +47,7 @@ jobs:
         env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
         run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
       - name: Trim
-        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}" }
+        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}", ST: "${{ inputs.stills }}" }
         run: |
           set -eo pipefail
           echo "::add-mask::$J"; echo "::add-mask::$O"
@@ -55,6 +59,11 @@ jobs:
           D="02_Renders/$J"
           rclone copyto "gdrive:$STUDIO_ROOT/$D/$NAME" in.mp4 -q || { echo "STOPPED: the file is not in that render folder"; exit 1; }
           mkdir -p out
+          if [ -n "$ST" ]; then
+            n=0; for t in $ST; do n=$((n+1)); ffmpeg -v error -y -ss "$t" -i in.mp4 -frames:v 1 -vf scale=960:-2 "s_$(printf %03d $n).jpg"; done
+            ffmpeg -v error -y -framerate 1 -i s_%03d.jpg -vf "tile=3x$(( (n+2)/3 )):padding=6" -frames:v 1 -q:v 3 "out/${J}_${O}_stills.jpg"
+            rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
+          fi
           FL=""; [ "$X" = "true" ] && FL="--force"
           python scripts/trim_finished.py in.mp4 "out/${J}_${O}_${PART}.mp4" "$C" $FL 2>&1 | tee out/trim.log
           rclone copy out "gdrive:$STUDIO_ROOT/$D" -q
