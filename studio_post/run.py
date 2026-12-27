@@ -345,13 +345,12 @@ def main(argv=None):
             cw = (cfg.get("captions") or {}).get("words") or []
             expect = []
             segs_ = [(float(a_), float(b_)) for a_, b_ in pv["segments"]]
-            def _piece(t):  # the piece a caption word belongs to: the one it starts in, else the nearest edge
+            def _piece(t):  # the piece a caption word belongs to: the one it starts in. A word that starts in
+                # no piece is a dropped word: it is never a piece's first or last word, only the context of a cut
                 for k, (a_, b_) in enumerate(segs_):
-                    if a_ - 0.01 <= t < b_:
+                    if a_ - 0.15 <= t < b_ - 0.01:
                         return k
-                k = min(range(len(segs_)), key=lambda k: min(abs(t - segs_[k][0]), abs(t - segs_[k][1])))
-                a_, b_ = segs_[k]
-                return k if a_ - 0.6 <= t < b_ + 0.3 else None
+                return None
             groups = [[] for _ in segs_]
             for w in cw:  # each piece's caption words (timed on the source), never a neighbour piece's
                 k = _piece(float(w["start"]))
