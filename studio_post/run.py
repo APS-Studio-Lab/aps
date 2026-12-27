@@ -231,6 +231,8 @@ def _preflight(cfg: dict, base: Path, work: Path) -> None:
                 credit = c.get("photo_credit")
                 if not f.exists() or not credit:
                     raise StageError("photo file missing, or no photo_credit (source and licence)")
+            elif c.get("no_photo"):   # said on purpose: no free photo of this person exists, a card with text only
+                continue
             else:
                 raise StageError("no photo: add wikipedia, commons, or photo + photo_credit")
             c["photo"], c["photo_credit"] = str(f.resolve()), credit
