@@ -266,6 +266,9 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
     print("cut guard: " + "; ".join(f"{e['point']} {e['asked_s']:.2f}->{e.get('cut_s')} «{e.get('word')}» "
                                      f"{e.get('word_s')} ({e.get('kept_side_db')}/{e.get('deep_db')} dB)" for e in log),
           flush=True)
+    for k in range(1, len(out_segs)):  # pieces must stay in order and apart, or the edit plays a moment twice
+        if out_segs[k][0] < out_segs[k - 1][1] - 1e-6:
+            bad.append(f"piece {k + 1} starts at {out_segs[k][0]:.2f} s, before piece {k} ends at {out_segs[k - 1][1]:.2f} s")
     if bad:
         raise StageError("cut guard: " + "; ".join(bad) + ". Fix that cut point in preview.segments.")
     return out_segs
