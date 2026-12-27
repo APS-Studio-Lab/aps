@@ -51,6 +51,7 @@ def align_words(wav: Path, t0: float, t1: float, words: list[str]) -> list[tuple
     """(start, end, word) in seconds of `wav` for each word, None for a word with no romanizable letters."""
     import torch
     model, tok, aligner, dic = _bundle()
+    t0 = max(0.0, t0)          # a piece that starts at the top of the file: ffmpeg cannot read before 0
     x = _pcm(wav, t0, t1)
     rom = [romanize(w) for w in words]
     keep = [i for i, r in enumerate(rom) if r and all(c in dic for c in r)]

@@ -238,7 +238,7 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
                 entry.update(word=w[2], word_s=f"{w[0]:.2f}-{w[1]:.2f}", sound_end_s=round(stop, 3), deep_db=round(deep, 1),
                              cut_s=round(f, 3), moved_s=round(f - t, 3), kept_side_db=round(env.side(f, out), 1),
                              voiced_end=True)
-                log.append(entry); new.append(f)
+                log.append(entry); new.append(max(0.0, f))
                 continue
             cands = _dips(env, edge - 0.01, edge + 0.20, deep) if out else _dips(env, edge - 0.20, edge + 0.01, deep)
             cands = sorted(cands, key=lambda c: (c - edge) if out else (edge - c))
