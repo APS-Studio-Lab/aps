@@ -124,7 +124,7 @@ def plan(frames: list[int], track: np.ndarray, diff: np.ndarray | None, cfg: dic
             sev = "small" if d < 0.06 else "medium" if d < 0.15 else "large"
         i = bounds.index(k)
         seg_before, seg_after = k - bounds[i - 1], bounds[i + 1] - k
-        out.append({"t": round(k / FPS, 2), "severity": sev, "pose_delta": None if d is None else round(d, 3),
+        out.append({"t": round(k / FPS, 2), "k": k, "severity": sev, "pose_delta": None if d is None else round(d, 3),
                     "short_segment": bool(min(seg_before, seg_after) < min_seg),
                     "treatment": ("framing change" if framing[k][0] != framing[k - 1][0] else "straight cut")
                     + (" + overlay cover suggested" if sev == "large" and framing[k][0] == framing[k - 1][0] else "")})
@@ -199,10 +199,96 @@ def _drift(frames: list[int], track: np.ndarray, joins: list[int], cfg: dict) ->
         d = _pose_delta(track, frames[k - 1], frames[k])
         sev = "unknown" if d is None else "small" if d < 0.06 else "medium" if d < 0.15 else "large"
         i = bounds.index(k)
-        out.append({"t": round(k / FPS, 2), "severity": sev, "pose_delta": None if d is None else round(d, 3),
+        out.append({"t": round(k / FPS, 2), "k": k, "severity": sev, "pose_delta": None if d is None else round(d, 3),
                     "short_segment": bool(min(k - bounds[i - 1], bounds[i + 1] - k) < min_seg),
                     "treatment": "push-in" if k in starts else ("cut in drift" if zoom[k] > 1.001 else "cut wide")})
     return framing, out
+
+
+def steady(mezz: Path, frames: list[int], track: np.ndarray, joins: list[int], screen: np.ndarray, cfg: dict,
+           report: dict) -> np.ndarray:
+    """Keep the presenter where he was across every cut. He sways while he talks, so each cut joins two moments
+    where he stands in slightly different places; against a set that never moves, that reads as a glitch.
+
+    At each cut the new piece's head and shoulders are matched to the last frame before it, and the presenter's
+    layer (not the set) is moved by the difference, so the body carries on from where it was. The offset then
+    eases slowly to the spot that keeps him centred, too slowly to be noticed. Returns [dx, dy] per output frame."""
+    n = len(frames)
+    off = np.zeros((n, 2), np.float32)
+    ok = track[:, 4] > 0
+    good = lambda f: 0 <= f < len(track) and ok[f] and (f >= len(screen) or screen[f])   # noqa: E731
+    cutset = set(joins)
+    for k in range(2, n - 2):    # small cuts the scene detector passes over still move the face in a single frame
+        a, b = frames[k - 1], frames[k]
+        if good(a) and good(b) and good(frames[k - 2]) and good(frames[k + 1]) and k not in cutset:
+            step = abs(track[b, 0] - track[a, 0])
+            around = max(abs(track[a, 0] - track[frames[k - 2], 0]), abs(track[frames[k + 1], 0] - track[b, 0]))
+            if step > 14 and step > 3 * around + 4 and not {k - 1, k - 2, k + 1, k + 2} & cutset:
+                cutset.add(k)
+    cuts = sorted(cutset)
+    need = {frames[k - 1] for k in cuts} | {frames[k] for k in cuts}
+    W, H = 640, 360
+    R = 1920 / W
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(mezz), "-vf", f"scale={W}:{H}", "-f", "rawvideo",
+                          "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
+    keep, i = {}, 0
+    while True:
+        b = p.stdout.read(W * H * 3)
+        if len(b) < W * H * 3:
+            break
+        if i in need:
+            f = np.frombuffer(b, np.uint8).reshape(H, W, 3)
+            g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(f, cv2.COLOR_BGR2HSV)
+            g[(hsv[..., 0] > 35) & (hsv[..., 0] < 90) & (hsv[..., 1] > 60) & (hsv[..., 2] > 40)] = 255   # the green: one flat tone
+            keep[i] = cv2.GaussianBlur(g, (3, 3), 0)
+        i += 1
+    p.wait()
+
+    def match(a: int, b: int):
+        """How far piece b must move (px at 1920) for its head and shoulders to sit on frame a's."""
+        cx, cy, fw, fh = (float(v) / R for v in track[b, :4])
+        x0, x1 = int(max(0, cx - 1.9 * fw)), int(min(W, cx + 1.9 * fw))
+        y0, y1 = int(max(0, cy - .9 * fh)), int(min(H, cy + 1.7 * fh))
+        tpl = keep[b][y0:y1, x0:x1]
+        mx, my = 50, 16
+        big = cv2.copyMakeBorder(keep[a], my, my, mx, mx, cv2.BORDER_REPLICATE)
+        r = cv2.matchTemplate(big[y0:y1 + 2 * my, x0:x1 + 2 * mx], tpl, cv2.TM_SQDIFF)
+        _, _, (px, py), _ = cv2.minMaxLoc(r)
+
+        def sub(v, q):   # parabola through the best score and its neighbours
+            if 0 < q < len(v) - 1 and (v[q - 1] + v[q + 1] - 2 * v[q]) > 0:
+                return q + .5 * (v[q - 1] - v[q + 1]) / (v[q - 1] + v[q + 1] - 2 * v[q])
+            return float(q)
+        return (sub(r[py], px) - mx) * R, (sub(r[:, px], py) - my) * R
+
+    bounds = [0] + cuts + [n]
+    base = [float(np.median([track[frames[q], 0] for q in range(s, e) if good(frames[q])] or [np.nan])) for s, e in zip(bounds, bounds[1:])]
+    home = float(np.nanmedian([track[f, 0] for f in frames if good(f)]))
+    tau, vmax = float(cfg.get("steady_ease_s", 2.0)) * FPS, float(cfg.get("steady_speed", 36)) / FPS
+    lim_x, lim_y = float(cfg.get("steady_max_x", 130)), 24.0
+    cur = np.zeros(2)
+    moved, left = [], []
+    for i, (s, e) in enumerate(zip(bounds, bounds[1:])):
+        a, b = frames[s - 1], frames[s]
+        if s and good(a) and good(b) and a in keep and b in keep:
+            d = np.array(match(a, b))
+            new = np.clip(cur + d, [-lim_x, -lim_y], [lim_x, lim_y])
+            moved.append(abs(d[0])); left.append(abs((cur + d - new)[0]))
+            cur = new
+        elif s:
+            cur = np.zeros(2)     # back from a graphic: nothing to carry on from
+        goal = np.array([0.0 if np.isnan(base[i]) else np.clip(home - base[i], -lim_x, lim_x), 0.0])
+        v = np.zeros(2)
+        for q in range(s, e):
+            off[q] = cur
+            want = np.clip((goal - cur) / tau, -vmax, vmax)
+            v += (want - v) * .12          # eases into the move, no sudden start
+            cur = cur + v
+    if moved:
+        report["steady"] = {"cuts_matched": len(moved), "sideways_jump_before_px": f"median {np.median(moved):.0f}, max {np.max(moved):.0f}",
+                            "left_after_px": f"max {np.max(left):.0f}"}
+    return off
 
 
 def soften_audio(wav: Path, join_times: list[float], ms: float = 12.0) -> None:

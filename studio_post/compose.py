@@ -32,6 +32,7 @@ class Layers:
     bg_blur: float = 3.0
     framing: Path | None = None      # per output frame [zoom, face_x, face_y] (.npy) from joins.plan
     screen: Path | None = None       # per source frame: True = green-screen shot, False = pass through as is
+    steady: Path | None = None       # per output frame [dx, dy]: moves the presenter, not the set (joins.steady)
     soft_cut_frames: int = 2         # a removed pause inside a take: dissolve over this many frames (0 = hard cut)
 
 
@@ -145,6 +146,7 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
     bgv = cv2.GaussianBlur(_load(layers.bg_v), (0, 0), layers.bg_blur)
     gains = np.load(layers.gains) if layers.gains else None
     framing = np.load(layers.framing) if layers.framing else None
+    steady = np.load(layers.steady) if layers.steady else None
     screen = np.load(layers.screen) if layers.screen else None
     fin_h, fin_v = Finisher(1920, 1080), Finisher(1080, 1920)
     wrh, wrv = cv2.GaussianBlur(bgh, (0, 0), 25), cv2.GaussianBlur(bgv, (0, 0), 25)
@@ -210,6 +212,11 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
             if track[n_src, 4] > 0:
                 f = relight(f, a, track[n_src, 0], track[n_src, 1], track[n_src, 2], layers.light_side)
             f = np.clip(f, 0, 1)
+            ox_, oy_ = (float(v) for v in steady[first_out_index + k]) if steady is not None else (0.0, 0.0)
+            if abs(ox_) > .05 or abs(oy_) > .05:
+                Ms = np.float32([[1, 0, ox_], [0, 1, oy_]])
+                f = np.clip(cv2.warpAffine(f, Ms, (f.shape[1], f.shape[0]), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE), 0, 1)
+                a = np.clip(cv2.warpAffine(a, Ms, (a.shape[1], a.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE), 0, 1)
 
             shift = layers.host_shift_x
             cam = 0.0  # a camera move (set AND presenter together) to make room for a card beside him
@@ -237,7 +244,7 @@ def render_part(mezz: Path, frames: list[int], first_out_index: int, keyer: Keye
             if do_v:
                 if framing is not None and first_out_index + k > 0 and _snap(framing, first_out_index + k):
                     cx_s = None  # a cut: reframe the short at once instead of drifting across
-                cx = track[n_src, 0] if track[n_src, 4] > 0 else (cx_s or 960.0)
+                cx = track[n_src, 0] + ox_ if track[n_src, 4] > 0 else (cx_s or 960.0)
                 cx_s = cx if cx_s is None else (cx_s + 0.04 * (cx - cx_s) if abs(cx - cx_s) > 25 else cx_s)
                 # scale only the strip of the source that lands in the vertical frame (not the whole frame)
                 hS, wS = int(round(f.shape[0] * S)), int(round(f.shape[1] * S))

@@ -41,7 +41,7 @@ def check(outputs: dict[str, Path], report: dict) -> dict:
 def write_report(report: dict, work: Path) -> Path:
     (work / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     lines = [f"# Post-production report: {report.get('job')}", ""]
-    for k in ("source", "sync", "edit", "transcript", "retakes", "joins", "inserts", "look"):
+    for k in ("source", "sync", "edit", "transcript", "retakes", "joins", "steady", "inserts", "look"):
         if k in report:
             lines.append(f"## {k.title()}")
             for a, b in report[k].items():

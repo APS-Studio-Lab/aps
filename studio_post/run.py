@@ -477,6 +477,7 @@ def main(argv=None):
     frames = [f for f0, f1 in takes for f in range(f0, f1 + 1)]
     j_cfg = cfg.get("joins", {})
     framing_path = None
+    steady_path = None
     screen_path = None
     if j_cfg.get("enabled", True):
         diff, green = scan or joins.frame_scan(mezz)
@@ -484,6 +485,10 @@ def main(argv=None):
         screen_path = work / "screen.npy"
         np.save(screen_path, screen)
         framing, join_list = joins.plan(frames, track, diff, j_cfg)
+        if j_cfg.get("steady", True):   # the presenter carries on from the same spot across every cut
+            off = joins.steady(mezz, frames, track, [j["k"] for j in join_list], screen, j_cfg, report)
+            steady_path = work / "steady.npy"
+            np.save(steady_path, off)
         framing_path = work / "framing.npy"
         np.save(framing_path, framing)
         passed = int((~screen[frames]).sum()) if len(screen) >= len(frames) else 0
@@ -655,7 +660,7 @@ def main(argv=None):
                             backlight=float(bgc.get("backlight", 0.45)), rim=float(bgc.get("rim", 0.35)),
                             bg_blur=float(bgc.get("blur", 0.5 if bgc.get("image_h") else 3.0)),
                             host_shift_x=int(cfg.get("framing", {}).get("host_shift_x", 240)), slides=slides,
-                            framing=framing_path, screen=screen_path,
+                            framing=framing_path, screen=screen_path, steady=steady_path,
                             soft_cut_frames=int(j_cfg.get("soft_cut_frames", 2)))
 
     print(f"[7/7] composite {len(frames)} frames on {a.workers} workers", flush=True)
