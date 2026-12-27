@@ -84,8 +84,11 @@ def main() -> None:
         if not (0 <= a < b <= dur + 0.05):
             bad.append(f"{a}-{b}: outside the file (0-{dur:.2f} s)")
             continue
-        a2, da = snap(x, a, max(t, a - 0.25), a + min(0.10, (b - a) / 3), quiet)
-        b2, dbb = snap(x, b, max(a2 + 1 / FPS, b - min(0.10, (b - a) / 3)), b + 0.25, quiet)
+        # a forced cut has no pause to find: it stays within 40 ms of the times asked (read off the word timings),
+        # at the least loud frame boundary there, so it never reaches into the neighbouring word
+        wa, wb = (0.04, 0.04) if ok else (0.25, min(0.10, (b - a) / 3))
+        a2, da = snap(x, a, max(t, a - wa), a + (0.04 if ok else wb), quiet)
+        b2, dbb = snap(x, b, max(a2 + 1 / FPS, b - (0.04 if ok else wb)), b + (0.04 if ok else 0.25), quiet)
         entry = {"asked": [a, b], "forced": ok, "cut": [round(a2, 3), round(b2, 3)], "edge_db": [round(da, 1), round(dbb, 1)]}
         for name, v, lvl in (("start", a2, da), ("end", b2, dbb)):
             if lvl > quiet and not ok:
