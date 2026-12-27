@@ -32,8 +32,9 @@ python3 - "inbox/$JOB/job.yaml" <<'PY' | while IFS= read -r f; do rclone copyto 
 import sys, yaml
 c = yaml.safe_load(open(sys.argv[1], encoding="utf-8")) or {}
 for v in (c.get("inputs") or {}).values():
-    if isinstance(v, str) and v.startswith("../") and not v.startswith("../../"):
-        print(v[3:])
+    for x in (v if isinstance(v, list) else [v]):   # a list of videos: parts played one after the other
+        if isinstance(x, str) and x.startswith("../") and not x.startswith("../../"):
+            print(x[3:])
 PY
 # shared brand assets (set plates, etc.), referenced from job.yaml as ../../00_Brand/...
 rclone copy "$ROOT/00_Brand" "00_Brand" -q 2>/dev/null || echo "No brand kit in Drive (optional)."

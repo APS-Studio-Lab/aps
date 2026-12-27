@@ -303,11 +303,30 @@ def main(argv=None):
     report: dict = {"job": name, "started": time.strftime("%Y-%m-%d %H:%M:%S")}
     t_start = time.time()
 
-    video = _path(cfg["inputs"]["video"], base)
+    vin = cfg["inputs"]["video"]
+    parts = [_path(v, base) for v in (vin if isinstance(vin, list) else [vin])]
     voice = _path(cfg["inputs"].get("voice"), base)
-    for p in [video] + ([voice] if voice else []):
+    for p in parts + ([voice] if voice else []):
         if not p.exists():
             raise StageError(f"input not found: {p}")
+    if len(parts) > 1:  # an episode filmed in parts: joined in order, losslessly when the parts match
+        video = work / "joined_source.mp4"
+        if not video.exists():
+            lst = work / "parts.txt"
+            lst.write_text("".join(f"file '{p}'\n" for p in parts))
+            from .util import ffprobe as _probe, video_stream as _vs
+            info = [_vs(_probe(p)) for p in parts]
+            same = len({(i.get("codec_name"), i.get("width"), i.get("height"), i.get("r_frame_rate"), i.get("pix_fmt")) for i in info}) == 1
+            if same:
+                run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(video)])
+            else:
+                fc = "".join(f"[{k}:v:0][{k}:a:0]" for k in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=1[v][a]"
+                run(["ffmpeg", "-v", "error", "-y"] + sum((["-i", str(p)] for p in parts), []) + ["-filter_complex", fc,
+                     "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p",
+                     "-c:a", "pcm_s16le", str(video)])
+        report["parts"] = len(parts)
+    else:
+        video = parts[0]
     bgc0 = cfg.get("background") or {}
     for key in ("image_h", "image_v"):
         if bgc0.get(key):
