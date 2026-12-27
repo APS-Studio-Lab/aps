@@ -713,7 +713,7 @@ def main(argv=None):
             vc_, af_ = list(vcodec), "apad"
             if sp != 1 and vc_[0] == "-vf":   # the master is encoded here anyway: speed it up in the same pass
                 vc_[1] = f"setpts=PTS/{sp},fps={FPS}," + vc_[1]
-                af_ = f"atempo={sp},aresample=48000,apad"
+                af_ = f"atempo={sp},alimiter=limit=0.7:level=false:attack=2:release=60,aresample=48000,apad"  # atempo lifts peaks
                 sped.add(out)
             run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(master_wav),
                  "-map", "0:v", "-map", "1:a"] + vc_ + ["-af", af_, "-c:a", "aac", "-b:a", "192k", "-shortest",
