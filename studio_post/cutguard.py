@@ -172,16 +172,20 @@ def _voiced_end(wav: Path, edge: float, word: str, speech: float, limit: float =
     hop = 80
     letters = [c for c in word if c.isalpha()]
     noisy_ok = bool(letters) and letters[-1] in VOICELESS_END
-    t = edge
-    for k in range(4, len(x) // hop):
+    seen = []
+    for k in range(2, len(x) // hop):
         f = x[k * hop:(k + 1) * hop]
         db = 20 * np.log10(np.sqrt((f ** 2).mean()) + 1e-9)
         zcr = (np.abs(np.diff(np.sign(f))) > 0).mean()
         tk = edge - 0.02 + k * 0.005
-        if db < speech - 15 or (zcr > 0.18 and not noisy_ok):
+        seen.append((db, tk))
+        if k >= 4 and (db < speech - 15 or (zcr > 0.18 and not noisy_ok)):
             return tk
-        t = tk + 0.005
-    return t
+    # no quiet and no noise: the next word starts on a voiced sound («و», «م», a vowel) with no pause. The
+    # border is then the weakest 5 ms between the aligned end and 80 ms after it, never the end of the window,
+    # which would keep the start of the next word
+    near = [(db, tk) for db, tk in seen if edge - 0.01 <= tk <= edge + 0.08]
+    return min(near)[1] if near else edge
 
 
 def _out_frame(stop: float, edge: float, word: str) -> float:

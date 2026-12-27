@@ -110,3 +110,16 @@ def test_voiceless_ending_is_never_rounded_into_its_hiss():
     assert f >= stop and f - stop < 1 / cutguard.FPS
     g = cutguard._out_frame(270.935, 270.86, "أكتر.")      # voiced «ر»: at or before the next word's noise
     assert g <= 270.935
+
+
+def test_voiced_into_voiced_stops_at_the_dip_not_in_the_next_word(tmp_path):
+    """«إكلينيكيًا» runs into «وطبعًا» with no pause and no noise: the out-point is the dip between them."""
+    import numpy as np, wave
+    sr = 16000; t = np.arange(int(1.0 * sr)) / sr
+    env = np.where(t < 0.5, 1.0, 1.0); env[(t > 0.52) & (t < 0.535)] = 0.25      # a small dip at 0.52-0.535
+    x = (0.3 * env * np.sin(2 * np.pi * 140 * t)).astype(np.float32)
+    p = tmp_path / "vv.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((x * 32767).astype(np.int16).tobytes())
+    stop = cutguard._voiced_end(p, 0.50, "إكلينيكيًا", -10.0)
+    assert 0.515 <= stop <= 0.54
