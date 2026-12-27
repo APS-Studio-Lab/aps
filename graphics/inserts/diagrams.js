@@ -494,22 +494,23 @@ const DIAGRAMS = {
     const xr = V ? W * .76 : W * .77, xl = V ? W * .24 : W * .23, y0 = V ? 340 : 190, big = V ? 60 : 70;
     S.push({ k: "text", id: "rh", x: xr, y: y0, s: D.right, size: big, t: .2 });
     S.push({ k: "text", x: xl, y: y0, s: D.left, size: big, red: true, t: .4 });
-    if (D.right_en) S.push({ k: "text", x: xr, y: y0 + 46, s: D.right_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .35 });
-    if (D.left_en) S.push({ k: "text", x: xl, y: y0 + 46, s: D.left_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .55 });
+    if (D.right_en) S.push({ k: "text", x: xr, y: y0 + 58, s: D.right_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .35 });
+    if (D.left_en) S.push({ k: "text", x: xl, y: y0 + 58, s: D.left_en, size: 28, font: "Typewriter", bold: false, dim: true, t: .55 });
     const top = y0 + (V ? 330 : 230), gap = V ? 360 : D.gap || 255;
     let last = .6;
     rows.forEach((w, i) => {
       const y = top + i * gap, h = i < held;
-      const tm = h ? .5 : Math.max(T(D, `m${i}`, last + .6), last); if (!h) last = tm + .2;
+      const said = (k, d) => T(D, k + i, d);   // a spoken beat is taken as is: a side may be named out of order
+      const tm = h ? .5 : said("m", last + .6); if (!h) last = Math.max(last, tm + .2);
       S.push({ k: "text", x: W / 2, y, s: w.mid, size: V ? 56 : 54, red: true, t: tm });
       if (w.en) S.push({ k: "text", x: W / 2, y: y + 40, s: w.en, size: 26, font: "Typewriter", bold: false, dim: true, t: tm + .1 });
-      const tr = h ? .6 : Math.max(T(D, `r${i}`, last + .8), last), tl = h ? .7 : Math.max(T(D, `l${i}`, tr + 1), tr + .2); if (!h) last = tl;
+      const tr = h ? .6 : said("r", last + .8), tl = h ? .7 : said("l", tr + 1); if (!h) last = Math.max(tr, tl);
       const yy = V ? y + 130 : y, s = V ? 42 : 46;
       if (!V) S.push({ k: "arrow", p: [W / 2 + 190, y - 14, xr - 235, y - 14], t: tr, dur: .3, w: 4 }, { k: "arrow", p: [W / 2 - 190, y - 14, xl + 235, y - 14], t: tl, dur: .3, w: 4 });
       S.push({ k: "text", x: xr, y: yy, s: w.r, size: s, t: tr + .15 }, { k: "text", x: xl, y: yy, s: w.l, size: s, t: tl + .15 });
     });
     if (D.close) {
-      const tc = Math.max(T(D, "close", last + 1.2), last + .5), yc = V ? 1650 : 960;
+      const tc = T(D, "close", last + 1.2), yc = V ? 1650 : 960;
       S.push({ k: "text", x: W / 2, y: yc, s: D.close, size: V ? 54 : 56, red: true, t: tc });
       S.push({ k: "line", p: [W * .32, yc + 32, W * .68, yc + 32], t: tc + .4, dur: .4, red: true, w: 5 });
     }
