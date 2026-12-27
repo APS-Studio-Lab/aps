@@ -27,6 +27,10 @@ on:
         description: "Only write frames at these seconds (space separated) as one contact sheet; no cut, no transcript"
         required: false
         default: ""
+      small:
+        description: "Only write a small copy (960 wide) of A-B seconds, to look at and measure"
+        required: false
+        default: ""
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 
@@ -47,7 +51,7 @@ jobs:
         env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
         run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
       - name: Trim
-        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}", ST: "${{ inputs.stills }}" }
+        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}", ST: "${{ inputs.stills }}", SM: "${{ inputs.small }}" }
         run: |
           set -eo pipefail
           echo "::add-mask::$J"; echo "::add-mask::$O"
@@ -59,6 +63,10 @@ jobs:
           D="02_Renders/$J"
           rclone copyto "gdrive:$STUDIO_ROOT/$D/$NAME" in.mp4 -q || { echo "STOPPED: the file is not in that render folder"; exit 1; }
           mkdir -p out
+          if [ -n "$SM" ]; then
+            ffmpeg -v error -y -ss "${SM%-*}" -to "${SM#*-}" -i in.mp4 -vf scale=960:-2:flags=area -c:v libx264 -crf 22 -preset medium -c:a aac -b:a 96k "out/${J}_${O}_small.mp4"
+            rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
+          fi
           if [ -n "$ST" ]; then
             n=0; for t in $ST; do n=$((n+1)); ffmpeg -v error -y -ss "$t" -i in.mp4 -frames:v 1 -vf scale=960:-2 "s_$(printf %03d $n).jpg"; done
             ffmpeg -v error -y -framerate 1 -i s_%03d.jpg -vf "tile=3x$(( (n+2)/3 )):padding=6" -frames:v 1 -q:v 3 "out/${J}_${O}_stills.jpg"
