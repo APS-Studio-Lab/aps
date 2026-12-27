@@ -38,6 +38,9 @@ Captions transcribe what the presenter said, never "corrected" to Fus-ha.
 - `docs/SETUP.md` — one-time setup of Drive, secrets, the `STUDIO_ROOT` variable and the workflow.
 
 ## Working conventions
+- Fastest path that keeps the quality. Before a full render (about 25 minutes, the whole source re-processed), ask
+  whether a lighter step gives the same result: a change to a finished file (removing words, trimming, a title swap)
+  is a cut or overlay on that file, measured on its sound, not a re-render from the source.
 - Keep stages small and composable; each stage writes its artifact into the job's work folder and the QC report.
 - Prefer ffmpeg for decode/encode, OpenCV/NumPy for per-frame image work, Chromium for anything with text.
 - Phone footage may be HDR (HLG). Always tone-map to Rec.709 before any processing.
