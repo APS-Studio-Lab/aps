@@ -358,7 +358,14 @@ def main(argv=None):
                 if k is not None:
                     groups[k].append(w["w"])
             expect = groups
-            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect)
+            # the caption words just outside each piece (the words being dropped), to align against
+            starts = [float(w["start"]) for w in cw]
+            context = []
+            for a_, b_ in segs_:
+                before = [w["w"] for w, t in zip(cw, starts) if a_ - 1.5 <= t < a_ - 0.01]
+                after = [w["w"] for w, t in zip(cw, starts) if b_ - 0.01 <= t < b_ + 1.5]
+                context.append((before[-1] if before else "", after[0] if after else ""))
+            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect, context)
             report["cut_guard"]["expect"] = expect
         if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
             pv.setdefault("start_s", min(float(a) for a, _ in pv["segments"]))

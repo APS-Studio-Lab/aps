@@ -204,7 +204,7 @@ def _out_frame(stop: float, edge: float, word: str) -> float:
 
 
 def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict, report: dict,
-                   expect: list[list[str]] | None = None) -> list[list[float]]:
+                   expect: list[list[str]] | None = None, context: list[tuple[str, str]] | None = None) -> list[list[float]]:
     """Put every in/out point just outside the piece's first/last word, measured on the sound, then test it.
 
     The piece's own caption words (hand-checked) are force-aligned to the audio around each boundary
@@ -225,8 +225,15 @@ def guard_segments(program_wav: Path, segs: list[tuple[float, float]], cfg: dict
             entry = {"piece": i + 1, "point": "out" if out else "in", "asked_s": round(t, 2)}
             if not words:
                 bad.append(f"piece {i + 1}: no caption words to align"); new.append(t); continue
-            al = align.align_words(program_wav, t - 2.5, t + 0.8, words) if out else \
-                align.align_words(program_wav, t - 0.8, t + 2.5, words)
+            # the word just outside the cut (the one being dropped) is aligned too, when known: without it the
+            # aligner stretches the kept word over it (a short «بس» vanished into «عربية» that way)
+            ctx = (context[i] if context and i < len(context) else ("", "")) or ("", "")
+            extra = ctx[1] if out else ctx[0]
+            seq = (words + [extra]) if (out and extra) else ([extra] + words) if extra else words
+            al = align.align_words(program_wav, t - 2.5, t + 0.8, seq) if out else \
+                align.align_words(program_wav, t - 0.8, t + 2.5, seq)
+            if extra:
+                al = al[:-1] if out else al[1:]
             w = next((x for x in (reversed(al) if out else al) if x), None)
             if not w:
                 bad.append(f"piece {i + 1}: the {'last' if out else 'first'} words could not be aligned"); new.append(t)
