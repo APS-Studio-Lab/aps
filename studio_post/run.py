@@ -669,6 +669,17 @@ def main(argv=None):
                  "-movflags", "+faststart", str(out)])
         outputs[out.name.replace(f"{name}_", "")] = out
 
+    sp = float(cfg.get("output", {}).get("speed", 1) or 1)
+    if sp != 1:  # a faster cut for the short platforms: picture and sound together, voice pitch kept (atempo)
+        for k, o in outputs.items():
+            tmp = o.with_name(o.stem + "_sp.mp4")
+            run(["ffmpeg", "-v", "error", "-y", "-i", str(o), "-map", "0:v:0", "-map", "0:a:0",
+                 "-vf", f"setpts=PTS/{sp},fps=30", "-af", f"atempo={sp},aresample=48000",
+                 "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)])
+            tmp.replace(o)
+        report["speed"] = sp
+
     qc.check(outputs, report)
     report["render_minutes"] = round((time.time() - t_start) / 60, 1)
     md = qc.write_report(report, work)
