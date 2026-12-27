@@ -2,7 +2,7 @@
 
 python scripts/trim_finished.py <in.mp4> <out.mp4> "A-B,C-D" [--force]
 
-A-B are seconds of <in.mp4> to remove (as read off its word transcript). Each edge is moved to the quietest
+A-B are seconds of <in.mp4> to remove ("A-B!" accepts that one cut at its least loud spot, no pause needed) (as read off its word transcript). Each edge is moved to the quietest
 video-frame boundary near it (A: up to 0.25 s earlier or 0.10 s later; B: up to 0.10 s earlier or 0.25 s later),
 measured on the file's own sound, so no word is cut in half. If an edge has no quiet spot near it (one word runs
 straight into the next), the script stops and says where, unless --force. Picture and sound are cut at the same
@@ -72,21 +72,23 @@ def main() -> None:
         transcript(src, dst.with_suffix(""))
         print("transcript only")
         return
-    cuts = sorted(tuple(float(v) for v in c.split("-")) for c in spec.split(",") if c.strip())
+    # "A-B!" = this cut is accepted at its least loud spot even with no real pause (words that run together)
+    cuts = sorted((float(c.strip().rstrip("!").split("-")[0]), float(c.strip().rstrip("!").split("-")[1]),
+                   c.strip().endswith("!")) for c in spec.split(",") if c.strip())
     x = pcm(src)
     dur = len(x) / SR
     speech = speech_level(x)
     quiet = speech - 15.0
     report, bad, keep, t = {"speech_db": round(speech, 1), "cuts": []}, [], [], 0.0
-    for a, b in cuts:
+    for a, b, ok in cuts:
         if not (0 <= a < b <= dur + 0.05):
             bad.append(f"{a}-{b}: outside the file (0-{dur:.2f} s)")
             continue
         a2, da = snap(x, a, max(t, a - 0.25), a + min(0.10, (b - a) / 3), quiet)
         b2, dbb = snap(x, b, max(a2 + 1 / FPS, b - min(0.10, (b - a) / 3)), b + 0.25, quiet)
-        entry = {"asked": [a, b], "cut": [round(a2, 3), round(b2, 3)], "edge_db": [round(da, 1), round(dbb, 1)]}
+        entry = {"asked": [a, b], "forced": ok, "cut": [round(a2, 3), round(b2, 3)], "edge_db": [round(da, 1), round(dbb, 1)]}
         for name, v, lvl in (("start", a2, da), ("end", b2, dbb)):
-            if lvl > quiet:
+            if lvl > quiet and not ok:
                 bad.append(f"{a}-{b}: no pause near the {name} ({v:.2f} s is {lvl:.0f} dB, speech {speech:.0f} dB)")
         report["cuts"].append(entry)
         if a2 > t:
