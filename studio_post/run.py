@@ -364,7 +364,13 @@ def main(argv=None):
                 before = [w["w"] for w, t in zip(cw, starts) if a_ - 1.5 <= t < a_ - 0.01]
                 after = [w["w"] for w, t in zip(cw, starts) if b_ - 0.01 <= t < b_ + 1.5]
                 context.append((before[-1] if before else "", after[0] if after else ""))
-            pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect, context)
+            if cfg.get("cut_guard", {}).get("fixed"):
+                # cut points measured by hand on the sound (a word with no letters to align, a digit): kept as
+                # given, and the finished audio is still checked word by word below
+                report["cut_guard"] = {"fixed": True, "boundaries": []}
+                print("cut guard: fixed cut points " + ", ".join(f"{a}-{b}" for a, b in pv["segments"]))
+            else:
+                pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect, context)
             report["cut_guard"]["expect"] = expect
         if pv and pv.get("segments"):  # several hand-measured pieces of the source, joined in order
             pv.setdefault("start_s", min(float(a) for a, _ in pv["segments"]))
