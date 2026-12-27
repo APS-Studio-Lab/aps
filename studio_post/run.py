@@ -367,7 +367,9 @@ def main(argv=None):
             if cfg.get("cut_guard", {}).get("fixed"):
                 # cut points measured by hand on the sound (a word with no letters to align, a digit): kept as
                 # given, and the finished audio is still checked word by word below
-                report["cut_guard"] = {"fixed": True, "boundaries": []}
+                report["cut_guard"] = {"fixed": True, "boundaries":
+                    [{"point": "in", "cut_s": float(a), "voiced_start": True} for a, _ in pv["segments"]] +
+                    [{"point": "out", "cut_s": float(b), "voiced_end": True} for _, b in pv["segments"]]}
                 print("cut guard: fixed cut points " + ", ".join(f"{a}-{b}" for a, b in pv["segments"]))
             else:
                 pv["segments"] = cutguard.guard_segments(program, pv["segments"], cfg.get("cut_guard", {}), report, expect, context)
