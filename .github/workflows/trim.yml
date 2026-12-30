@@ -31,6 +31,10 @@ on:
         description: "Only write a small copy (960 wide) of A-B seconds, to look at and measure"
         required: false
         default: ""
+      check:
+        description: "true = only measure the file: format, loudness, peak, black, frozen and silent stretches, full decode"
+        required: false
+        default: "false"
 env:
   STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
 
@@ -51,7 +55,7 @@ jobs:
         env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
         run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
       - name: Trim
-        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}", ST: "${{ inputs.stills }}", SM: "${{ inputs.small }}" }
+        env: { J: "${{ inputs.job }}", F: "${{ inputs.file }}", C: "${{ inputs.cut }}", O: "${{ inputs.out }}", X: "${{ inputs.force }}", ST: "${{ inputs.stills }}", SM: "${{ inputs.small }}", CK: "${{ inputs.check }}" }
         run: |
           set -eo pipefail
           echo "::add-mask::$J"; echo "::add-mask::$O"
@@ -63,6 +67,12 @@ jobs:
           D="02_Renders/$J"
           rclone copyto "gdrive:$STUDIO_ROOT/$D/$NAME" in.mp4 -q || { echo "STOPPED: the file is not in that render folder"; exit 1; }
           mkdir -p out
+          if [ "$CK" = "true" ]; then
+            R="out/${J}_${O}_check.txt"
+            ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,duration,channels,sample_rate,start_time -of compact in.mp4 > "$R"
+            ffmpeg -hide_banner -nostats -i in.mp4 -vf "scale=640:-2,blackdetect=d=0.3:pix_th=0.05,freezedetect=n=-55dB:d=0.4" -af "silencedetect=n=-50dB:d=0.5,ebur128=peak=true:framelog=quiet" -f null - 2>&1 | grep -E "black_start|freeze_|silence_|I:|LRA:|Peak:|rror" >> "$R" || true
+            rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
+          fi
           if [ -n "$SM" ]; then
             ffmpeg -v error -y -ss "${SM%-*}" -to "${SM#*-}" -i in.mp4 -vf scale=960:-2:flags=area -c:v libx264 -crf 22 -preset medium -c:a aac -b:a 96k "out/${J}_${O}_small.mp4"
             rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
