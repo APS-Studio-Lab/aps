@@ -197,6 +197,9 @@ function buildCard(C, k) {
       const b = box(n.id), x = b.x - b.w / 2, y = b.y - b.h / 2, j = () => (r() - .5) * Ux(5);
       add(`M${x + j()} ${y + j()} L${x + b.w + j()} ${y + j()} L${x + b.w + j()} ${y + b.h + j()} L${x + j()} ${y + b.h + j()} Z`, n.at, "penink", 3, .4);
     }
+    // free pen drawings: each path is a list of strokes, points in fractions of the page [x, y]
+    for (const q of C.paths || []) add(q.strokes.map((st) => "M" + st.map(([x, y]) => `${x * W} ${y * H}`).join(" L") + (q.close ? " Z" : "")).join(" "),
+      q.at, q.red ? "pencil" : "penink", q.sw ?? 4, q.dur ?? .6);
     for (const e of C.edges || []) {
       const a = box(e.from), b = box(e.to), dx = b.x - a.x, dy = b.y - a.y;
       const [ax, ay] = edgePt(a, dx, dy, Ux(8)), [bx, by] = edgePt(b, -dx, -dy, Ux(10));
