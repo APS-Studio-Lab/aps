@@ -78,6 +78,10 @@ jobs:
             rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
           fi
           if [ -n "$ST" ]; then
+            if [ "${ST%% *}" = "full" ]; then   # full-size frames, one file each (to judge sharpness)
+              n=0; for t in ${ST#full }; do n=$((n+1)); ffmpeg -v error -y -ss "$t" -i in.mp4 -frames:v 1 -q:v 2 "out/${J}_${O}_full$n.jpg"; done
+              rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
+            fi
             n=0; for t in $ST; do n=$((n+1)); ffmpeg -v error -y -ss "$t" -i in.mp4 -frames:v 1 -vf scale=960:-2 "s_$(printf %03d $n).jpg"; done
             ffmpeg -v error -y -framerate 1 -i s_%03d.jpg -vf "tile=3x$(( (n+2)/3 )):padding=6" -frames:v 1 -q:v 3 "out/${J}_${O}_stills.jpg"
             rclone copy out "gdrive:$STUDIO_ROOT/$D" -q; echo done; exit 0
