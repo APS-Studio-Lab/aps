@@ -41,7 +41,7 @@ const side = D.side || "left";
 const W = V ? innerWidth * 0.54 : innerWidth * 0.36;   // 9:16: narrower, so it stays under the chin
 const H = W * (V ? 0.74 : 0.56);
 const X = V ? (innerWidth - W) / 2 - innerWidth * 0.03 : side === "left" ? innerWidth * 0.045 : innerWidth * 0.955 - W;
-const Y = V ? innerHeight * 0.905 - H : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
+const Y = V ? innerHeight * (D.bottom_v || 0.905) - H : innerHeight * 0.53 - H / 2;   // 9:16: lower third, under the face
 const s = makeSheet(document.body, { w: W, h: H, x: X, y: Y, rot: V ? 1.0 : (side === "left" ? -1.8 : 1.8),
                                      seed: D.seed || 33, rough: .22 });
 if (V) s.sheet.style.setProperty("--u", `calc(100vw / 880 * ${0.54 / 0.66})`);  // text shrinks with the card
@@ -66,7 +66,7 @@ window.render = (t) => {
   if (out > 0) {
     const k = eInOut(out);
     s.holder.style.transform = `translate(${(V ? 0 : (side === "left" ? -1 : 1)) * k * innerWidth * .6}px,` +
-      `${V ? k * innerHeight * .5 : 0}px) ` + s.holder.style.transform;
+      `${V ? k * innerHeight * ((D.bottom_v || 1) < .5 ? -.5 : .5) : 0}px) ` + s.holder.style.transform;
   }
   setWords($("term"), t, 0.7, .14);
   $("ul").style.width = tw * eOut(seg(t, 1.05, 1.45)) + "px";

@@ -28,6 +28,57 @@ function fit(S, sx, sy) {
   });
 }
 
+// Small pen drawings for phone-size boards: [path, ...] around (x, y), about 420 wide. Only M, L and Q (see fit).
+const ART = {
+  film(x, y) {                                       // a strip of film: three frames, sprocket holes
+    const o = [`M${x - 230} ${y - 115} L${x + 230} ${y - 115} L${x + 230} ${y + 115} L${x - 230} ${y + 115} Z`];
+    let h = "";
+    for (let i = 0; i < 9; i++) for (const sy of [-96, 74]) { const a = x - 214 + i * 50; h += `M${a} ${y + sy} L${a + 24} ${y + sy} L${a + 24} ${y + sy + 22} L${a} ${y + sy + 22} Z `; }
+    let f = "";
+    for (let i = 0; i < 3; i++) { const a = x - 212 + i * 146; f += `M${a} ${y - 58} L${a + 132} ${y - 58} L${a + 132} ${y + 58} L${a} ${y + 58} Z `; }
+    return o.concat(h.trim(), f.trim());
+  },
+  face(x, y) {
+    let e = ""; for (let i = 0; i <= 40; i++) { const a = i / 40 * 6.283; e += `${i ? "L" : "M"}${(x + Math.cos(a) * 118).toFixed(1)} ${(y + Math.sin(a) * 150).toFixed(1)} `; }
+    return [e.trim(), `M${x - 70} ${y - 38} Q${x - 46} ${y - 62} ${x - 22} ${y - 38} M${x + 22} ${y - 38} Q${x + 46} ${y - 62} ${x + 70} ${y - 38} M${x} ${y - 14} Q${x + 16} ${y + 22} ${x - 6} ${y + 26}`,
+            `M${x - 52} ${y + 66} Q${x} ${y + 112} ${x + 52} ${y + 66}`];
+  },
+  photo(x, y) {
+    return [`M${x - 170} ${y - 145} L${x + 170} ${y - 145} L${x + 170} ${y + 150} L${x - 170} ${y + 150} Z`,
+            `M${x - 142} ${y - 118} L${x + 142} ${y - 118} L${x + 142} ${y + 88} L${x - 142} ${y + 88} Z`,
+            `M${x - 142} ${y + 60} L${x - 60} ${y - 40} L${x} ${y + 30} L${x + 50} ${y - 20} L${x + 142} ${y + 66} M${x + 60} ${y - 78} Q${x + 100} ${y - 100} ${x + 104} ${y - 62} Q${x + 80} ${y - 30} ${x + 60} ${y - 78}`];
+  },
+  screen(x, y) {
+    return [`M${x - 215} ${y - 140} L${x + 215} ${y - 140} L${x + 215} ${y + 105} L${x - 215} ${y + 105} Z`,
+            `M${x - 192} ${y - 118} L${x + 192} ${y - 118} L${x + 192} ${y + 82} L${x - 192} ${y + 82} Z M${x} ${y + 105} L${x} ${y + 145} M${x - 90} ${y + 148} L${x + 90} ${y + 148}`,
+            `M${x - 34} ${y - 62} L${x + 48} ${y - 18} L${x - 34} ${y + 28} Z`];
+  },
+};
+// `parallel` on a phone, one shared thing: a drawing above, the shared word circled in the middle, a drawing below
+function pairTall(W0, H0, D) {
+  const W = 1080, H = 1920, S = [], w = D.rows[0], x = W / 2;
+  const tm = T(D, "m0", .8), tr = T(D, "r0", tm + .8), tl = T(D, "l0", tr + 1);
+  const draw = (name, y, t, red) => ART[name](x, y).forEach((path, i) => S.push({ k: "path", path, t: t + i * .28, dur: .4, w: red ? 6 : 6, red }));
+  draw(D.right_art, 240, .1, false);
+  S.push({ k: "text", x, y: 545, s: D.right, size: 96, t: .25 });
+  S.push({ k: "text", x, y: 655, s: w.r, size: 64, dim: true, t: tr });
+  const my = 965; let e = "";
+  for (let i = 0; i <= 44; i++) { const a = -1.9 + i / 40 * 6.283, r = 1 + .02 * Math.sin(i * 2.1); e += `${i ? "L" : "M"}${(x + Math.cos(a) * 330 * r).toFixed(1)} ${(my - 26 + Math.sin(a) * 125 * r).toFixed(1)} `; }
+  S.push({ k: "text", x, y: my, s: w.mid, size: 118, red: true, t: tm });
+  if (w.en) S.push({ k: "text", x, y: my + 56, s: w.en, size: 34, font: "Typewriter", bold: false, dim: true, t: tm + .15 });
+  S.push({ k: "path", path: e.trim(), t: tm + .5, dur: .5, red: true, w: 6 });
+  S.push({ k: "arrow", p: [x, 710, x, 795], t: tr + .1, dur: .25, w: 5 }, { k: "arrow", p: [x, 1170, x, 1092], t: tl, dur: .25, w: 5 });
+  draw(D.left_art, 1562, Math.min(tl, T(D, "close", tl)) - .1, false);
+  S.push({ k: "text", x, y: 1285, s: D.left, size: 96, t: tl - .1 });
+  S.push({ k: "text", x, y: 1385, s: w.l, size: 64, dim: true, t: tl + .15 });
+  if (D.close) {
+    const tc = T(D, "close", tl + .8);
+    S.push({ k: "text", x, y: 1822, s: D.close, size: 76, red: true, t: tc });
+    S.push({ k: "line", p: [W * .28, 1850, W * .72, 1850], t: tc + .3, dur: .35, red: true, w: 6 });
+  }
+  return fit(S, W0 / W, H0 / H).concat(credit(W0, H0, D, .8));
+}
+
 const DIAGRAMS = {
   // The napkin: a triangle between three cities (rows: «رسم مثلث», then each city as it is named)
   napkin(W, H, V, D) {
@@ -489,6 +540,7 @@ const DIAGRAMS = {
   // the same thing on two sides: rows of {mid, r, l}, each side's line lands on its own words
   // (beats: m0, r0, l0, m1, ...; same: the closing line D.close). hold_rows: rows already on the board at the start
   parallel(W, H, V, D) {
+    if (V && D.right_art && D.left_art && (D.rows || []).length === 1) return pairTall(W, H, D);
     const W0 = W, H0 = H; W = V ? 1080 : 1920; H = V ? 1920 : 1080;
     const S = [], rows = D.rows || [], held = D.hold_rows || 0;
     const xr = V ? W * .76 : W * .77, xl = V ? W * .24 : W * .23, y0 = V ? 340 : 190, big = V ? 60 : 70;
