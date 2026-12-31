@@ -268,6 +268,8 @@ def evidence(br: Browser, ev: dict, work: Path, k: int = 0) -> None:
         from studio_post.inserts import capture_page, capture_pdf
         from studio_post.util import StageError
         hl_time = ev.pop("hl_at", None)
+        if ev.get("hl_pos") is not None:    # where the marked line sits in the clipping, 0 top - 1 bottom
+            ev["hl_at"] = ev.pop("hl_pos")
         errs = []
         tries = [dict(ev)]
         for a in ev.get("alternates", []):

@@ -155,6 +155,9 @@ def capture_page(browser, data: dict, work: Path, tag: str) -> None:
     try:
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         page.wait_for_timeout(int(data.get("wait_ms", 4000)))
+        if data.get("dismiss"):   # the page's own button that declines its cookie notice, by its text
+            page.get_by_text(data["dismiss"], exact=True).first.click(timeout=8000)
+            page.wait_for_timeout(1500)
         box = None
         if needle:   # the exact words, not their whole paragraph
             b = page.evaluate("""(n) => {

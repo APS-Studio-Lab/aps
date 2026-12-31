@@ -243,10 +243,10 @@ function buildCard(C, k) {
   function buildEv(E, k) {
     let ev = null, hl = null, st = null;
     const ar = E.aspect || 0.8;
-    let W = Ux(600), H = W / ar * 0.92 + Ux(40);
+    let W = Ux(E.w || 600), H = W / ar * 0.92 + Ux(40);
     if (H > Ux(E.max_h || 500)) { H = Ux(E.max_h || 500); }
     H = Math.min(H, ((D.layout || {}).safe_y || innerHeight) - Ux(120) - Ux(24));
-    ev = makeSheet(stage, { w: W, h: H, x: (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31 + k * 7, rough: .35 });
+    ev = makeSheet(stage, { w: W, h: H, x: E.x != null ? Ux(E.x) : (innerWidth - W) / 2 - Ux(6), y: Ux(120), rot: -1.4, seed: 31 + k * 7, rough: .35 });
     ev.sheet.innerHTML = `<div class="print" style="background-image:url('${E.image}')"></div>
       <div class="srcline ink ltr">${E.source}</div>`;
     if (E.hl) {
@@ -290,7 +290,7 @@ function buildCard(C, k) {
     if (tag._cur !== cur) { const h = tag.querySelector(".hand,.txt"); if (h) h.innerHTML = `${digits(cur.text || "")}<div style="font-size:.87em">${digits(cur.small || "")}</div>`; tag._cur = cur; }
     const tp = seg(t, cur.at, cur.at + .7);
     const sway = Math.sin(t * 1.9) * 2.2 * tp + (1 - tp) * 14 * Math.sin(tp * 9);
-    tag.style.transform = `translateY(${(1 - eOut(tp)) * -Ux(170)}px) rotate(${sway}deg)`;
+    tag.style.transform = `translateY(${(1 - eOut(tp)) * -Ux(330)}px) rotate(${sway}deg)`;
     const gone = (h, at, until) => {        // a paper leaves upward when its beat is over
       const out = until == null ? 0 : seg(t, until - .45, until);
       h.style.opacity = t < at ? 0 : 1 - out;

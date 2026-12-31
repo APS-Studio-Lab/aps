@@ -85,6 +85,12 @@ jobs:
           if [ -n "$ST" ]; then
             python scripts/case_short.py spec.json source.media "out/$J.mp4" --work work --job-dir jobin --stills "$ST" > log.txt 2>&1 || { echo "stills failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/stills_log.txt" -q; exit 1; }
             mkdir -p stills && cp work/still_*.jpg stills/
+            python - <<'PY'
+          import cv2, glob, numpy as np
+          f = sorted(glob.glob("stills/*.jpg")); im = [cv2.resize(cv2.imread(x), (432, 768), interpolation=cv2.INTER_AREA) for x in f]
+          im += [np.zeros_like(im[0])] * (-len(im) % 5)
+          cv2.imwrite("stills/sheet.jpg", np.vstack([np.hstack(im[i:i + 5]) for i in range(0, len(im), 5)]))
+          PY
             rclone copy stills "gdrive:$STUDIO_ROOT/02_Renders/$J/stills" -q
             rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/stills_log.txt" -q
             echo done; exit 0
