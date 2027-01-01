@@ -61,6 +61,7 @@ class Presenter:
 def paper(im):
     """Brighter, cleaner paper in the light and the soft shade; dark objects keep their depth."""
     k = np.clip((im.max(-1, keepdims=True) - .32) / .3, 0, 1); k = k * k * (3 - 2 * k)
+    sat = 1 - im.min(-1, keepdims=True) / np.maximum(im.max(-1, keepdims=True), 1e-4); k = k * (1 - np.clip((sat - .34) / .26, 0, 1))      # gold stays gold
     return im * (1 - k) + im ** np.array([.72, .74, .74], np.float32) * k
 
 
