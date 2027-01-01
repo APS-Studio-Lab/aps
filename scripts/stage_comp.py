@@ -170,7 +170,7 @@ def main():
                 t = f / FPS; im = sh.frame(t)
                 if s == T["shots"][0] and t < .2: im = side(prev, im, .5 + t / .4)
                 enc.stdin.write((grain(im, k) * 255 + .5).astype(np.uint8).tobytes()); k += 1
-            if "snap" in d: marks.append((sfx_snap(), t0 + d["snap"], .50))
+            if "snap" in d: marks.append((sfx_snap(), t0 + d["snap"], .42))
             for i, h in enumerate(d.get("hits", [])): marks.append((sfx_fork(i), t0 + h, .13 + .012 * i + (.05 if i == 6 else 0)))
             t0 += round(d["dur"] * FPS) / FPS
         enc.stdin.close(); enc.wait(); marks.append((sfx_air(), -.0, .07))
