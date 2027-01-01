@@ -11,6 +11,7 @@ case "$M" in
     ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,duration,color_transfer -of compact "$F"
     ffmpeg -v error -y -i "$F" -vn -ac 1 -ar 48000 -c:a aac -b:a 96k out/voice.m4a
     ffmpeg -v error -y -i "$F" -vf "scale=-2:360,fps=15" -an -c:v libx264 -crf 30 -preset medium out/proxy.mp4
+    rclone copy out "$OUT/source" -q
     python3 scripts/stage_words.py "$F" out/words.json
     rclone copy out "$OUT/source" -q ;;
   clips)
