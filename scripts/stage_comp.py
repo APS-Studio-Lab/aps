@@ -162,7 +162,7 @@ def main():
                 sh = mk(s); im = grain(sh.frame(spec["shots"][s]["still"]), 1); cv2.imwrite(str(out / f"shot_{int(s):02d}.png"), im * 255); cv2.imwrite(str(out / f"shot_{int(s):02d}.jpg"), im * 255, [1, 95])
             return
         T = spec["test"]; v = out / "v.mp4"; n = round(sum(spec["shots"][s]["dur"] for s in T["shots"]) * FPS)
-        enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-crf", "14", "-preset", "slow", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(v)], stdin=subprocess.PIPE)
+        enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(v)], stdin=subprocess.PIPE)
         k = 0; prev = cv2.imread(f"{a.frames}/{T['before']}/" + sorted(os.listdir(f"{a.frames}/{T['before']}"))[0]).astype(np.float32) / 255; marks = []; t0 = 0
         for s in T["shots"]:
             sh = mk(s); d = spec["shots"][s]
