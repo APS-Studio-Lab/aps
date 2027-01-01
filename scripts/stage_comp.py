@@ -43,8 +43,8 @@ class Presenter:
         col = despill(f.astype(np.float32) / 255)
         # colour at the soft edge comes from inside the person, so no light or dark line is left around him
         core = cv2.erode((a > .97).astype(np.uint8), np.ones((11, 11), np.uint8)).astype(np.float32)
-        b = cv2.GaussianBlur(core, (0, 0), 6) + 1e-4; fill = cv2.GaussianBlur(col * core[..., None], (0, 0), 6) / b[..., None]
-        k = (1 - cv2.GaussianBlur(core, (0, 0), 1.6))[..., None] * (b[..., None] > .01); col = col * (1 - k) + fill * k
+        b = cv2.GaussianBlur(core, (0, 0), 9) + 1e-5; fill = cv2.GaussianBlur(col * core[..., None], (0, 0), 9) / b[..., None]
+        k = (1 - cv2.GaussianBlur(core, (0, 0), 1.6))[..., None] * np.clip(b[..., None] * 25, 0, 1); col = col * (1 - k) + fill * k
         M = np.float32([[p["scale"], 0, p["x"] - p["cx"] * p["scale"]], [0, p["scale"], p["y"] - p["cy"] * p["scale"]]])
         col = cv2.warpAffine(col, M, (W, H), flags=cv2.INTER_AREA if p["scale"] < .6 else cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         a = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR)
@@ -81,7 +81,7 @@ class Shot:
         return self.memo[k]
 
     def frame(self, t, bare=False):
-        n = round(t * FPS); im, m = self.base(n); m = m[..., :1]; out = im.copy()
+        n = round(t * FPS); im, m = self.base(n); m = m[..., :1]; im = im ** self.s.get("lift", 1); out = im.copy()
         if self.wall and not bare:
             _, a = self.layer(self.wall, t); out = out * (1 - a * (1 - hexc(self.t["wall_tint"])))
         if "person" in self.s:
