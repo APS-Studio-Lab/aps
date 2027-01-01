@@ -1,0 +1,60 @@
+name: Stage short
+# Lesson short on a small 3D stage. Everything it says or shows by name comes from 01_Inbox/<job>/spec.json in
+# Drive; this file and scripts/stage_*.py stay neutral. Separate from the episode workflows: its own lanes.
+#   scan    the source's sound, word times and a small proxy, to choose the exact pieces
+#   clips   the chosen pieces of the source (full size, near lossless) and their sound
+#   render  the 3D pictures, split over parallel machines
+#   comp    words, presenter, sound: stills, test or full short
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: "Inbox folder holding spec.json", required: true }
+      mode: { description: "scan, clips, render or comp", required: true }
+      shots: { description: "Shots (space separated) for render/comp", required: false, default: "" }
+      frames: { description: "render: all, or a comma list of seconds inside the shot", required: false, default: "all" }
+      parts: { description: "render: number of machines (1-12)", required: false, default: "1" }
+      out: { description: "Tag for the result", required: false, default: "v1" }
+env:
+  STUDIO_ROOT: ${{ secrets.STUDIO_ROOT || vars.STUDIO_ROOT }}
+concurrency: { group: "stage-${{ inputs.mode }}-${{ inputs.shots }}-${{ inputs.out }}", cancel-in-progress: false }
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs: { m: "${{ steps.m.outputs.m }}" }
+    steps:
+      - id: m
+        env: { N: "${{ inputs.parts }}" }
+        run: python3 -c "import os;n=max(1,min(12,int(os.environ['N'])));print('m='+str(list(range(n))))" >> "$GITHUB_OUTPUT"
+  work:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { k: "${{ fromJson(needs.plan.outputs.m) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/tools.sh
+      - if: inputs.mode == 'scan' || inputs.mode == 'clips'
+        uses: actions/cache@v4
+        with: { path: ~/.cache/huggingface, key: whisper-large-v3 }
+      - name: Python packages
+        env: { M: "${{ inputs.mode }}" }
+        run: |
+          case "$M" in
+            render) pip install -q bpy==5.1.2 numpy ;;
+            comp) pip install -q numpy scipy opencv-contrib-python-headless playwright ;;
+            *) pip install -q "faster-whisper>=1.0" numpy ;;
+          esac
+      - name: Drive access
+        env: { RCLONE_CONF: "${{ secrets.RCLONE_CONF }}" }
+        run: mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: Run
+        env: { J: "${{ inputs.job }}", M: "${{ inputs.mode }}", SH: "${{ inputs.shots }}", FR: "${{ inputs.frames }}", K: "${{ matrix.k }}", N: "${{ inputs.parts }}", O: "${{ inputs.out }}", CHROME_PATH: /usr/bin/google-chrome }
+        run: |
+          set -e
+          echo "::add-mask::$J"
+          bash scripts/stage_job.sh > log.txt 2>&1 || { echo "failed: the reason is in the log in Drive"; rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/logs/${M}_${O}_$K.txt" -q; exit 1; }
+          rclone copyto log.txt "gdrive:$STUDIO_ROOT/02_Renders/$J/logs/${M}_${O}_$K.txt" -q
+          echo done
