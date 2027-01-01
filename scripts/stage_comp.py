@@ -53,8 +53,15 @@ class Presenter:
         col = np.clip(col, 0, 1); col = col + (col - cv2.GaussianBlur(col, (0, 0), 1.6)) * .35      # the softness of scaling
         y = col.mean(-1, keepdims=True); lift = .90 + .22 * np.clip(y / .45, 0, 1)               # skin gains light, the black shirt stays black
         col = np.clip(col, 0, 1) ** .97 * lift * (.93 + .20 * g) * (1 + np.array([-.03, .0, .018], np.float32) * (.4 + g))
+        y = col @ np.array([.07, .72, .21], np.float32); col = y[..., None] + (col - y[..., None]) * .84
         top = col.max(-1, keepdims=True); col = col * np.where(top > .86, (.86 + .12 * (1 - np.exp(-(top - .86) / .12))) / np.maximum(top, 1e-6), 1)
         return np.clip(col, 0, 1).astype(np.float32), np.clip(a, 0, 1)[..., None]
+
+
+def paper(im):
+    """Brighter, cleaner paper in the light and the soft shade; dark objects keep their depth."""
+    k = np.clip((im.max(-1, keepdims=True) - .32) / .3, 0, 1); k = k * k * (3 - 2 * k)
+    return im * (1 - k) + im ** np.array([.72, .74, .74], np.float32) * k
 
 
 def shadow(a, dx, dy, blur, k):
@@ -81,7 +88,7 @@ class Shot:
         return self.memo[k]
 
     def frame(self, t, bare=False):
-        n = round(t * FPS); im, m = self.base(n); m = m[..., :1]; im = im ** self.s.get("lift", 1); out = im.copy()
+        n = round(t * FPS); im, m = self.base(n); m = m[..., :1]; im = paper(im) if self.s.get("paper") else im; out = im.copy()
         if self.wall and not bare:
             _, a = self.layer(self.wall, t); out = out * (1 - a * (1 - hexc(self.t["wall_tint"])))
         if "person" in self.s:
