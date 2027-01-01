@@ -1,0 +1,25 @@
+<!doctype html><html lang="ar"><meta charset="utf-8"><style>
+@font-face{font-family:Cairo;src:url(../../brand/fonts/Cairo-VF.ttf);font-weight:200 1000}
+html,body{margin:0;background:transparent}body{transform-origin:540px 690px;width:1080px;height:1920px;position:relative;overflow:hidden;font-family:Cairo}
+.l{direction:rtl;position:absolute;width:max-content;white-space:nowrap;line-height:1}
+.small{font-weight:300;font-size:82px}.big,.wall{font-weight:900}
+.w{display:inline-block}.k{display:inline-block;transform-origin:100% 50%}
+</style><body><script>
+// D = {small, big, wall: colours, lines:[{kind, x, y, size, width, out, words:[[text, t]], t, parts:[before, after]}]}
+// A big word with "parts" has one long letter line between them that grows to fill "width".
+const Z='\u200d',T='\u0640',ease=x=>1-(1-Math.min(1,Math.max(0,x)))**3,c01=x=>Math.min(1,Math.max(0,x));let L=[];
+window.setup=async D=>{await document.fonts.load('300 82px Cairo','ا');await document.fonts.load('900 200px Cairo','ا');document.body.innerHTML='';L=[];
+ if(D.rotate)document.body.style.transform=`rotate(${D.rotate}deg)`;
+ for(const d of D.lines){const e=document.createElement('div');e.className='l '+d.kind;e.style.left='0px';e.style.top=d.y+'px';e.style.color=d.color||D[d.kind];if(d.size)e.style.fontSize=d.size+'px';
+  const o={d,e,w:[]};
+  if(d.parts){const s=document.createElement('span');s.className='w';const a=document.createElement('span'),k=document.createElement('span'),b=document.createElement('span');
+   a.textContent=d.parts[0]+Z;const g=document.createElement('span');g.textContent=Z+T+Z;g.className='k';k.style.display='inline-block';k.append(g);o.g=g;b.textContent=Z+d.parts[1];s.append(a,k,b);e.append(s);document.body.append(e);
+   const kw=k.getBoundingClientRect().width,base=s.getBoundingClientRect().width-kw;o.k=k;o.kw=kw;o.full=Math.max(1,(d.width-base)/kw);o.w=[[s,d.t]]}
+  else{d.words.forEach(([t,at],i)=>{if(i)e.append(' ');const s=document.createElement('span');s.className='w';s.textContent=t;e.append(s);o.w.push([s,at])});document.body.append(e);
+   if(d.width){const r=e.getBoundingClientRect().width;e.style.fontSize=parseFloat(getComputedStyle(e).fontSize)*d.width/r+'px'}}
+  o.x=(d.x??520)-e.getBoundingClientRect().width/2;e.style.left=o.x+'px';L.push(o)}};
+window.render=t=>{for(const o of L){const d=o.d;o.e.style.visibility=(t>=(d.out??1e9)||t<Math.min(...o.w.map(x=>x[1]))-1e-6)?'hidden':'visible';
+  for(const [s,at] of o.w){const u=at<=0?1:c01((t-at+1/30)/.25),q=ease(u);s.style.opacity=q;s.style.filter=u<1?`blur(${14*(1-q)}px)`:'none'}
+  if(o.k){const g=1+(o.full-1)*(.25+.75*(d.t<=0?1:ease((t-d.t)/.4)));o.k.style.width=o.kw*g-1+'px';o.g.style.transform=`translateX(12px) scaleX(${g+24/o.kw})`;o.e.style.left=(d.x??520)-o.e.getBoundingClientRect().width/2+'px'}
+  if(d.drift)o.e.style.left=o.x-d.drift*(t-(d.t||0))+'px'}}
+</script></body></html>
