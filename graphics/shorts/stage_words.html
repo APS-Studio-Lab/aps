@@ -20,6 +20,6 @@ window.setup=async D=>{await document.fonts.load('300 82px Cairo','ا');await do
   o.x=(d.x??520)-e.getBoundingClientRect().width/2;e.style.left=o.x+'px';L.push(o)}};
 window.render=t=>{for(const o of L){const d=o.d;o.e.style.visibility=(t>=(d.out??1e9)||t<Math.min(...o.w.map(x=>x[1]))-1e-6)?'hidden':'visible';
   for(const [s,at] of o.w){const u=at<=0?1:c01((t-at+1/30)/.25),q=ease(u);s.style.opacity=q;s.style.filter=u<1?`blur(${14*(1-q)}px)`:'none'}
-  if(o.k){const g=1+(o.full-1)*(.25+.75*(d.t<=0?1:ease((t-d.t)/.4)));o.k.style.width=o.kw*g-1+'px';o.g.style.transform=`translateX(12px) scaleX(${g+24/o.kw})`;o.e.style.left=(d.x??520)-o.e.getBoundingClientRect().width/2+'px'}
+  if(o.k){const g=1+(o.full-1)*(.25+.75*(d.t<=0?1:ease((t-d.t)/.4)));o.k.style.width=o.kw*g-1+'px';o.g.style.transform=`translateX(12px) scaleX(${g+36/o.kw})`;o.e.style.left=(d.x??520)-o.e.getBoundingClientRect().width/2+'px'}
   if(d.drift)o.e.style.left=o.x-d.drift*(t-(d.t||0))+'px'}}
 </script></body></html>

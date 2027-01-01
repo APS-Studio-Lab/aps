@@ -37,8 +37,8 @@ def green_light(turn=0.0):
     area((4, -5, 5), (0, 0, 1), 160, 5, (1, .95, .85)); area((-3, 3, 6), (0, 0, 1), 130, 3, (.9, 1, .95))
 
 
-def paper_light(turn=0.0, e=3.1, fill=420):
-    sr = (R(50), R(10), R(-40 + turn)); sun(sr, e, col=(1, .94, .83)); window((-3.4, -3.4, 7), sr, 4.4, 8)
+def paper_light(turn=0.0, e=3.3, fill=250):
+    sr = (R(50), R(10), R(-40 + turn)); sun(sr, e, size=.02, col=(1, .93, .80)); window((-3.4, -3.4, 7), sr, 4.4, 8, bar=.17)
     area((5, -6, 5), (0, 0, 2), fill, 6, (1, .97, .9)); area((-3, 4, 7), (0, 0, 2), 120, 3)
 
 
@@ -61,7 +61,7 @@ def dolly(k, dur, focus):
 # ---------- shots ----------
 
 def shot_tyre(tm):
-    stage(PA, '#F1E7D1'); paper_light(0, 3.1, 460)
+    stage(PA, '#F1E7D1'); paper_light(0, 3.3, 300)
     t = tyre(.98, mat('ru', '#20202A', .62, bump=.25, scale=120), mat('wh', '#E9E4D6', .3, .55), mat('hb', GO, .3, .8))
     spin = parent(t); e = bpy.data.objects.new('roll', None); bpy.context.collection.objects.link(e); spin.parent = e
     base = Vector((1.02, -3.6, 1.0)); e.rotation_euler = (R(90), 0, R(26)); way = Vector((math.cos(R(26)), math.sin(R(26)), 0))
@@ -148,19 +148,19 @@ def shot_empty(tm):
 
 
 def shot_gold(tm):
-    stage(PA, '#F1E7D1'); paper_light(4, 3.0)
+    stage(PA, '#F1E7D1'); paper_light(4, 3.2)
     g = mat('g', '#F6B915', .36, metal=.25, coat=.45, bump=.18, scale=60); ic = cream()
     os_ = [lathe([(0, 0), (.55, 0), (.6, .04), (.25, .16), (.18, .4), (.35, .52), (1.75, .56), (1.78, .6), (1.75, .64), (0, .64)], white_china(), 160)]; z = .64
     for i, (r, h) in enumerate([(1.45, .78), (1.05, .70), (.66, .62)]):
         os_ += [sponge(r, z, h, g), icing(r, z + h, ic, 5 + i, h * .52, .07)]; z += h + .06
     os_ += cherry(z, dark_cherry(), mat('i', INK, .5), 1.5); big = parent(os_, (0, .2, 0))
-    small = parent(small_cake(mat('m', LG, .8, bump=.5, scale=40)), (1.0, -2.7, 0), (0, 0, 0), .42)
+    small = parent(small_cake(mat('m', LG, .8, bump=.5, scale=40)), (.93, -2.45, 0), (0, 0, 0), .42)
     cam((0, -9.6, 2.5), (0, .1, 2.35), 50, 4, (0, -1.0, 1.8)); land = tm['land']
 
     def pose(t):
         u = clamp((t - (land - .22)) / .22); k = t - land
         big.location = (0, .2, 5.2 * (1 - u ** 1.9)); s = ring(k, .03, .08, .3); big.scale = (1 + s * .5, 1 + s * .5, 1 - s)
-        small.location = (1.0, -2.7, .10 * math.sin(math.pi * clamp((k - .02) / .14)) if k > 0 else 0)
+        small.location = (.93, -2.45, .10 * math.sin(math.pi * clamp((k - .02) / .14)) if k > 0 else 0)
         return [(big, 'location'), (big, 'scale'), (small, 'location')]
     return [pose, dolly(.03, tm['dur'], (0, 0, 1.9))]
 

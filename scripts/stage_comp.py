@@ -42,9 +42,9 @@ class Presenter:
         a = self.k.alpha(f); a = np.clip((a - .30) / .66, 0, 1)
         col = despill(f.astype(np.float32) / 255)
         # colour at the soft edge comes from inside the person, so no light or dark line is left around him
-        core = (a > .97).astype(np.uint8); core = cv2.erode(core, np.ones((5, 5), np.uint8)).astype(np.float32)
-        b = cv2.GaussianBlur(core, (0, 0), 7) + 1e-4; fill = cv2.GaussianBlur(col * core[..., None], (0, 0), 7) / b[..., None]
-        k = np.clip((1 - a) * 1.6, 0, 1)[..., None] * (b[..., None] > .01); col = col * (1 - k) + np.minimum(fill, np.maximum(col, fill * .9)) * k
+        core = cv2.erode((a > .97).astype(np.uint8), np.ones((11, 11), np.uint8)).astype(np.float32)
+        b = cv2.GaussianBlur(core, (0, 0), 6) + 1e-4; fill = cv2.GaussianBlur(col * core[..., None], (0, 0), 6) / b[..., None]
+        k = (1 - cv2.GaussianBlur(core, (0, 0), 1.6))[..., None] * (b[..., None] > .01); col = col * (1 - k) + fill * k
         M = np.float32([[p["scale"], 0, p["x"] - p["cx"] * p["scale"]], [0, p["scale"], p["y"] - p["cy"] * p["scale"]]])
         col = cv2.warpAffine(col, M, (W, H), flags=cv2.INTER_AREA if p["scale"] < .6 else cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
         a = cv2.warpAffine(a, M, (W, H), flags=cv2.INTER_LINEAR)
